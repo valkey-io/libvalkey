@@ -349,6 +349,18 @@ int valkeyCheckConnectDone(valkeyContext *c, int *completed) {
     }
     switch (error) {
     case EISCONN:
+#ifdef __APPLE__
+    {
+        /* Since macOS 26.7 and 15.8.1 a retried connect() also answers EISCONN
+         * when the connection was refused; the refusal is left in SO_ERROR. */
+        socklen_t optlen = sizeof(error);
+        if (getsockopt(c->fd, SOL_SOCKET, SO_ERROR, &error, &optlen) == 0 &&
+            error != 0) {
+            errno = error;
+            return VALKEY_ERR;
+        }
+    }
+#endif
         goto connected;
     case EALREADY:
     case EWOULDBLOCK:
