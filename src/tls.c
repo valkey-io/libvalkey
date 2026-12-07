@@ -396,9 +396,11 @@ static int valkeyTLSConnect(valkeyContext *c, SSL *ssl) {
             valkeySetErrorFromErrno(c, VALKEY_ERR_IO, "SSL_connect failed");
         else {
             unsigned long e = ERR_peek_last_error();
+            /* NULL when the error queue is empty, e.g. after a read timeout. */
+            const char *reason = ERR_reason_error_string(e);
             char err[512];
             snprintf(err, sizeof(err), "SSL_connect failed: %s",
-                     ERR_reason_error_string(e));
+                     reason ? reason : "unknown error");
             valkeySetError(c, VALKEY_ERR_IO, err);
         }
     }
