@@ -277,7 +277,7 @@ endif()
 
 if(LIBUV_LIBRARY AND LIBUV_INCLUDE_DIR)
   add_executable(ct_async_libuv ct_async_libuv.c)
-  target_include_directories(ct_async_libuv PRIVATE ${LIBUV_INCLUDE_DIR})
+  target_include_directories(ct_async_libuv SYSTEM PRIVATE ${LIBUV_INCLUDE_DIR})
   target_link_libraries(ct_async_libuv valkey ${TLS_LIBRARY} ${LIBUV_LIBRARY})
   add_test(NAME ct_async_libuv COMMAND "$<TARGET_FILE:ct_async_libuv>")
 else()
