@@ -50,7 +50,7 @@ jobs:
     - name: Refresh apt index
       run: sudo apt-get update
     - name: Install dependencies
-      uses: awalsh128/cache-apt-pkgs-action@54581a8d1a80cd2e5c3a14980b06d1d12531a9a0 # v2.0.1
+      uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
       with:
         packages: libevent-dev libuv1-dev libev-dev libglib2.0-dev valkey-server
         version: 1.0
@@ -107,7 +107,7 @@ jobs:
       - name: Refresh apt index
         run: sudo apt-get update
       - name: Install dependencies
-        uses: awalsh128/cache-apt-pkgs-action@54581a8d1a80cd2e5c3a14980b06d1d12531a9a0 # v2.0.1
+        uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
         with:
           packages: libevent-dev valgrind valkey-server
           version: 1.0
@@ -135,7 +135,7 @@ jobs:
       - name: Refresh apt index
         run: sudo apt-get update
       - name: Install dependencies
-        uses: awalsh128/cache-apt-pkgs-action@54581a8d1a80cd2e5c3a14980b06d1d12531a9a0 # v2.0.1
+        uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
         with:
           packages: gcc-multilib valkey-server
           version: 1.0
@@ -155,7 +155,7 @@ jobs:
     - name: Refresh apt index
       run: sudo apt-get update
     - name: Install dependencies
-      uses: awalsh128/cache-apt-pkgs-action@54581a8d1a80cd2e5c3a14980b06d1d12531a9a0 # v2.0.1
+      uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
       with:
         packages: libevent-dev libuv1-dev libev-dev libglib2.0-dev
         version: 1.0
@@ -203,7 +203,7 @@ jobs:
       - name: Refresh apt index
         run: sudo apt-get update
       - name: Install dependencies
-        uses: awalsh128/cache-apt-pkgs-action@54581a8d1a80cd2e5c3a14980b06d1d12531a9a0 # v2.0.1
+        uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
         with:
           packages: librdmacm-dev libibverbs-dev
           version: 1.0
@@ -233,7 +233,7 @@ jobs:
       - name: Refresh apt index
         run: sudo apt-get update
       - name: Install dependencies
-        uses: awalsh128/cache-apt-pkgs-action@54581a8d1a80cd2e5c3a14980b06d1d12531a9a0 # v2.0.1
+        uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
         with:
           packages: libc-ares-dev libevent-dev valkey-server
           version: 1.0
