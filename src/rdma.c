@@ -561,8 +561,13 @@ static int connRdmaHandleRecv(valkeyContext *c, RdmaContext *ctx, struct rdma_cm
     return rdmaPostRecv(ctx, cm_id, cmd);
 }
 
-static int connRdmaHandleRecvImm(RdmaContext *ctx, struct rdma_cm_id *cm_id, valkeyRdmaCmd *cmd, uint32_t byte_len) {
-    assert(byte_len + ctx->rx_offset <= ctx->recv_length);
+static int connRdmaHandleRecvImm(valkeyContext *c, RdmaContext *ctx, struct rdma_cm_id *cm_id,
+                                 valkeyRdmaCmd *cmd, uint32_t byte_len) {
+    if (byte_len > ctx->recv_length - ctx->rx_offset) {
+        valkeySetError(c, VALKEY_ERR_OTHER, "RDMA: FATAL error, recv length out of bounds");
+        return VALKEY_ERR;
+    }
+
     ctx->rx_offset += byte_len;
 
     return rdmaPostRecv(ctx, cm_id, cmd);
@@ -630,7 +635,7 @@ pollcq:
 
     case IBV_WC_RECV_RDMA_WITH_IMM:
         cmd = (valkeyRdmaCmd *)(uintptr_t)wc.wr_id;
-        if (connRdmaHandleRecvImm(ctx, cm_id, cmd, ntohl(wc.imm_data)) == VALKEY_ERR) {
+        if (connRdmaHandleRecvImm(c, ctx, cm_id, cmd, ntohl(wc.imm_data)) == VALKEY_ERR) {
             return VALKEY_ERR;
         }
 
@@ -1035,8 +1040,7 @@ static int valkeyRdmaCM(valkeyContext *c, long timeout) {
 
 static int valkeyRdmaWaitConn(valkeyContext *c, long timeout) {
     long now, end;
-    RdmaContext *ctx = c->privctx;
-    struct epoll_event events[1], *event;
+    struct epoll_event events[1];
     int nevent;
 
     assert(timeout >= 0);
@@ -1062,8 +1066,9 @@ static int valkeyRdmaWaitConn(valkeyContext *c, long timeout) {
             return VALKEY_ERR;
         }
 
-        event = &events[0];
-        assert(event->data.fd == ctx->cm_channel->fd); /* CM channel fd wakes up only now */
+        /* Only the CM channel fd is polled here */
+        assert(events[0].data.fd == ((RdmaContext *)c->privctx)->cm_channel->fd);
+
         if (valkeyRdmaCM(c, end - now) == VALKEY_ERR) {
             return VALKEY_ERR;
         }

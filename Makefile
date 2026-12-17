@@ -12,7 +12,8 @@ TEST_DIR = tests
 
 INCLUDE_DIR = include/valkey
 
-TEST_SRCS = $(TEST_DIR)/client_test.c $(TEST_DIR)/ut_parse_cmd.c $(TEST_DIR)/ut_slotmap_update.c
+TEST_SRCS = $(TEST_DIR)/client_test.c $(TEST_DIR)/ut_parse_cmd.c \
+	    $(TEST_DIR)/ut_slotmap_update.c $(TEST_DIR)/ut_timer.c
 TEST_BINS = $(patsubst $(TEST_DIR)/%.c,$(TEST_DIR)/%,$(TEST_SRCS))
 
 SOURCES = $(filter-out $(SRC_DIR)/tls.c $(SRC_DIR)/rdma.c, $(wildcard $(SRC_DIR)/*.c))
@@ -159,6 +160,17 @@ else
 endif
 ##################### RDMA variables end #####################
 
+#################### c-ares variables start ####################
+USE_CARES?=0
+
+ifeq ($(USE_CARES),1)
+  CFLAGS+=-DVALKEY_USE_CARES
+  CARES_LDFLAGS=-lcares
+else
+  CARES_LDFLAGS=
+endif
+##################### c-ares variables end #####################
+
 # Platform-specific overrides
 uname_S := $(shell uname -s 2>/dev/null || echo not)
 
@@ -217,6 +229,7 @@ else ifeq ($(uname_S),SunOS)
   ifeq ($(HAVE_SUN_CC),1)
     SUN_SHARED_FLAG = -G
     REAL_CFLAGS    += -mt
+    REAL_CFLAGS    += -erroff=E_CONST_PROMOTED_LONG_LONG,E_CONST_PROMOTED_UNSIGNED_LL
     ifeq ($(USE_THREADS),1)
       PTHREAD_FLAGS  += -mt
     endif
@@ -244,7 +257,7 @@ else ifeq ($(uname_S),Darwin)
     -Wl,-install_name,$(PREFIX)/$(LIBRARY_PATH)/$(TLS_DYLIB_PATCH_NAME)
 endif
 
-REAL_LDFLAGS += $(PTHREAD_FLAGS)
+REAL_LDFLAGS += $(PTHREAD_FLAGS) $(CARES_LDFLAGS)
 
 all: dynamic static pkgconfig tests
 

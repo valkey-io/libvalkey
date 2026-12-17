@@ -24,6 +24,9 @@ target_link_libraries(example-blocking valkey::valkey)
 add_executable(example-blocking-push blocking-push.c)
 target_link_libraries(example-blocking-push valkey::valkey)
 
+add_executable(example-async-disable-timeout async-disable-timeout.c)
+target_link_libraries(example-async-disable-timeout valkey::valkey)
+
 add_executable(example-cluster-simple cluster-simple.c)
 target_link_libraries(example-cluster-simple valkey::valkey)
 
@@ -87,8 +90,8 @@ endif()
 find_path(LIBUV uv.h)
 find_library(LIBUV_LIBRARY uv)
 if(LIBUV AND LIBUV_LIBRARY)
-  include_directories(${LIBUV})
   add_executable(example-async-libuv async-libuv.c)
+  target_include_directories(example-async-libuv SYSTEM PRIVATE ${LIBUV})
   target_link_libraries(example-async-libuv valkey::valkey ${LIBUV_LIBRARY})
 endif()
 
