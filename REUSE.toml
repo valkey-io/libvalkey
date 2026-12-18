@@ -5,7 +5,11 @@ version = 1
 [[annotations]]
 path = "**"
 precedence = "aggregate"
-SPDX-FileCopyrightText = "2024-present, libvalkey contributors"
+SPDX-FileCopyrightText = [
+    "2024-present, libvalkey contributors",
+    "2009-2011, Salvatore Sanfilippo <antirez at gmail dot com>",
+    "2010-2011, Pieter Noordhuis <pcnoordhuis at gmail dot com>",
+]
 SPDX-License-Identifier = "BSD-3-Clause"
 
 # Files originating from hiredis-vip (https://github.com/vipshop/hiredis-vip)
