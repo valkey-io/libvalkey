@@ -3090,6 +3090,70 @@ static void sharded_pubsub_test(struct config cfg) {
 }
 #endif /* VALKEY_TEST_ASYNC */
 
+#ifdef VALKEY_TEST_TLS
+/* Test that a TLS handshake to a server that never answers times out using
+ * connect_timeout rather than hanging indefinitely. */
+static void test_tls_handshake_timeout(struct config config) {
+    (void)config;
+    test("TLS handshake to a silent server times out with connect_timeout: ");
+#ifndef _WIN32
+    /* Abort the test after 5 seconds. */
+    unsigned int old_alarm = alarm(5);
+
+    /* The kernel completes the TCP connect, but nothing reads or answers. */
+    struct sockaddr_in sa = {0};
+    socklen_t salen = sizeof(sa);
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    assert(listener != -1);
+    assert(bind(listener, (struct sockaddr *)&sa, sizeof(sa)) == 0);
+    assert(listen(listener, 1) == 0);
+    assert(getsockname(listener, (struct sockaddr *)&sa, &salen) == 0);
+
+    struct timeval tv = {0, 100000}; /* 100ms */
+    valkeyOptions opt = {0};
+    VALKEY_OPTIONS_SET_TCP(&opt, "127.0.0.1", ntohs(sa.sin_port));
+    opt.connect_timeout = &tv;
+    /* No command timeout set. */
+
+    valkeyContext *c = valkeyConnectWithOptions(&opt);
+    assert(c != NULL && c->err == 0);
+
+    int rc = valkeyInitiateTLSWithContext(c, _tls_ctx);
+    test_cond(rc == VALKEY_ERR && c->err == VALKEY_ERR_IO &&
+              strcmp(c->errstr, "SSL_connect failed: Resource temporarily unavailable") == 0);
+    valkeyFree(c);
+    close(listener);
+
+    alarm(old_alarm); /* Reset any alarm. */
+#else
+    test_skipped();
+#endif
+}
+
+/* A failed connect's error survives valkeyInitiateTLSWithContext(). */
+static void test_tls_init_after_failed_connect(struct config config) {
+    (void)config;
+    test("TLS init after a failed connect keeps the connect error: ");
+
+    struct timeval tv = {0, 100000};
+    valkeyOptions opt = {0};
+    VALKEY_OPTIONS_SET_TCP(&opt, "192.168.254.254", 6379); /* blackhole ip */
+    opt.connect_timeout = &tv;
+
+    valkeyContext *c = valkeyConnectWithOptions(&opt);
+    assert(c != NULL);
+    int err = c->err;
+    char errstr[sizeof(c->errstr)];
+    memcpy(errstr, c->errstr, sizeof(errstr));
+
+    int rc = valkeyInitiateTLSWithContext(c, _tls_ctx);
+    test_cond(err != 0 && rc == VALKEY_ERR && c->err == err && strcmp(c->errstr, errstr) == 0);
+    valkeyFree(c);
+}
+#endif /* VALKEY_TEST_TLS */
+
 int main(int argc, char **argv) {
     struct config cfg = {
         .tcp = {
@@ -3258,6 +3322,8 @@ int main(int argc, char **argv) {
         test_blocking_io_errors(cfg);
         test_invalid_timeout_errors(cfg);
         test_append_formatted_commands(cfg);
+        test_tls_handshake_timeout(cfg);
+        test_tls_init_after_failed_connect(cfg);
         if (throughput)
             test_throughput(cfg);
 

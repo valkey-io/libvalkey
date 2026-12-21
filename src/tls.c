@@ -376,7 +376,28 @@ static int valkeyTLSConnect(valkeyContext *c, SSL *ssl) {
 
     ERR_clear_error();
 
+    /* Limit each blocking handshake read/write by connect_timeout. */
+    int use_connect_timeout = (c->flags & VALKEY_BLOCK) && c->connect_timeout != NULL &&
+                              c->fd != VALKEY_INVALID_FD && c->funcs && c->funcs->set_timeout;
+    if (use_connect_timeout &&
+        c->funcs->set_timeout(c, *c->connect_timeout) != VALKEY_OK) {
+        vk_free(rssl);
+        return VALKEY_ERR;
+    }
+
     int rv = SSL_connect(rssl->ssl);
+    int saved_errno = errno;
+
+    /* Restore the command_timeout. */
+    if (use_connect_timeout) {
+        if (c->command_timeout != NULL) {
+            c->funcs->set_timeout(c, *c->command_timeout);
+        } else {
+            struct timeval tv_zero = {0, 0};
+            c->funcs->set_timeout(c, tv_zero);
+        }
+    }
+
     if (rv == 1) {
         c->funcs = &valkeyContextTLSFuncs;
         c->privctx = rssl;
@@ -392,11 +413,13 @@ static int valkeyTLSConnect(valkeyContext *c, SSL *ssl) {
     }
 
     if (c->err == 0) {
-        if (rv == SSL_ERROR_SYSCALL)
+        if (rv == SSL_ERROR_SYSCALL || rv == SSL_ERROR_WANT_READ ||
+            rv == SSL_ERROR_WANT_WRITE) {
+            errno = saved_errno;
             valkeySetErrorFromErrno(c, VALKEY_ERR_IO, "SSL_connect failed");
-        else {
+        } else {
             unsigned long e = ERR_peek_last_error();
-            /* NULL when the error queue is empty, e.g. after a read timeout. */
+            /* NULL when OpenSSL has no reason string for the error. */
             const char *reason = ERR_reason_error_string(e);
             char err[512];
             snprintf(err, sizeof(err), "SSL_connect failed: %s",
