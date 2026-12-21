@@ -2639,6 +2639,9 @@ valkeyClusterGetValkeyAsyncContext(valkeyClusterAsyncContext *acc,
     options.options = acc->cc.options;
     options.async_connect_callback = acc->onConnect;
     options.async_disconnect_callback = acc->onDisconnect;
+    /* Attach during the connect so the adapter watches for its completion. */
+    options.attach_fn = acc->attach_fn;
+    options.attach_data = acc->attach_data;
 
     node->lastConnectionAttempt = vk_usec_now();
 
@@ -2682,16 +2685,6 @@ valkeyClusterGetValkeyAsyncContext(valkeyClusterAsyncContext *acc,
         ret = valkeyAsyncCommand(ac, selectReplyCallback, acc, "SELECT %d", acc->cc.select_db);
         if (ret != VALKEY_OK) {
             valkeyClusterAsyncSetError(acc, ac->c.err, ac->c.errstr);
-            valkeyAsyncFree(ac);
-            return NULL;
-        }
-    }
-
-    if (acc->attach_fn) {
-        ret = acc->attach_fn(ac, acc->attach_data);
-        if (ret != VALKEY_OK) {
-            valkeyClusterAsyncSetError(acc, VALKEY_ERR_OTHER,
-                                       "Failed to attach event adapter");
             valkeyAsyncFree(ac);
             return NULL;
         }
