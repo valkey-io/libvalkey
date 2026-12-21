@@ -26,6 +26,21 @@ void reset_counters(void) {
     connect_success_counter = connect_failure_counter = 0;
 }
 
+/* A TLS init hook that does no TLS, it only counts its calls and fails when
+ * tls_init_fail is set. */
+int tls_init_counter;
+bool tls_init_fail;
+int count_tls_init(valkeyContext *c, struct valkeyTLSContext *tls) {
+    (void)tls;
+    tls_init_counter++;
+    if (tls_init_fail) {
+        c->err = VALKEY_ERR_OTHER;
+        strcpy(c->errstr, "TLS init failed");
+        return VALKEY_ERR;
+    }
+    return VALKEY_OK;
+}
+
 /* Creating a context using unsupported client options should give errors */
 void test_unsupported_option(void) {
     valkeyClusterOptions options = {0};
@@ -258,6 +273,94 @@ void test_command_timeout_set_while_connected(void) {
     }
     CHECK_REPLY_OK(cc, reply);
     freeReplyObject(reply);
+
+    valkeyClusterFree(cc);
+}
+
+/* A node connection that fails to reconnect should report the connect error
+ * and skip the TLS init, AUTH and SELECT steps that follow a connect. */
+void test_failed_reconnect(void) {
+    valkeyClusterOptions options = {0};
+    options.initial_nodes = CLUSTER_NODE;
+    options.connect_callback = connect_callback;
+    /* Any non-NULL value makes the client call tls_init_fn. */
+    options.tls = &tls_init_counter;
+    options.tls_init_fn = count_tls_init;
+
+    valkeyClusterContext *cc = valkeyClusterConnectWithOptions(&options);
+    ASSERT_MSG(cc && cc->err == 0, cc ? cc->errstr : "OOM");
+
+    valkeyClusterNode *node = valkeyClusterGetNodeByKey(cc, (char *)"key1");
+    assert(node);
+    valkeyContext *c = valkeyClusterGetValkeyContext(cc, node);
+    assert(c && c->err == 0);
+
+    /* Mark the connection as failed and make the reconnect fail. */
+    c->tcp.port = 1; /* Nothing listens here. */
+    c->err = VALKEY_ERR_IO;
+
+    reset_counters();
+    int tls_init_calls = tls_init_counter;
+    c = valkeyClusterGetValkeyContext(cc, node);
+    assert(c && c->err != 0);
+    assert(cc->err == c->err && strcmp(cc->errstr, c->errstr) == 0);
+    assert(connect_failure_counter == 1);
+    assert(tls_init_counter == tls_init_calls);
+
+    valkeyClusterFree(cc);
+    reset_counters();
+}
+
+/* A failing TLS init after a reconnect should be the reported error, so AUTH
+ * is not attempted on the failed connection. */
+void test_failed_tls_init_after_reconnect(void) {
+    valkeyClusterOptions options = {0};
+    options.initial_nodes = CLUSTER_NODE_WITH_PASSWORD;
+    options.password = CLUSTER_PASSWORD;
+    /* Any non-NULL value makes the client call tls_init_fn. */
+    options.tls = &tls_init_counter;
+    options.tls_init_fn = count_tls_init;
+
+    valkeyClusterContext *cc = valkeyClusterConnectWithOptions(&options);
+    ASSERT_MSG(cc && cc->err == 0, cc ? cc->errstr : "OOM");
+
+    valkeyClusterNode *node = valkeyClusterGetNodeByKey(cc, (char *)"key1");
+    assert(node);
+    valkeyContext *c = valkeyClusterGetValkeyContext(cc, node);
+    assert(c && c->err == 0);
+
+    /* Mark the connection as failed; the reconnect succeeds but TLS init fails. */
+    c->err = VALKEY_ERR_IO;
+    tls_init_fail = true;
+    c = valkeyClusterGetValkeyContext(cc, node);
+    tls_init_fail = false;
+    assert(c && c->err == VALKEY_ERR_OTHER);
+    assert(cc->err == VALKEY_ERR_OTHER);
+    ASSERT_MSG(strcmp(cc->errstr, "TLS init failed") == 0, cc->errstr);
+
+    valkeyClusterFree(cc);
+}
+
+/* A SELECT error reply after a reconnect should mark the connection as failed. */
+void test_failed_select_after_reconnect(void) {
+    valkeyClusterOptions options = {0};
+    options.initial_nodes = CLUSTER_NODE;
+
+    valkeyClusterContext *cc = valkeyClusterConnectWithOptions(&options);
+    ASSERT_MSG(cc && cc->err == 0, cc ? cc->errstr : "OOM");
+
+    valkeyClusterNode *node = valkeyClusterGetNodeByKey(cc, (char *)"key1");
+    assert(node);
+    valkeyContext *c = valkeyClusterGetValkeyContext(cc, node);
+    assert(c && c->err == 0);
+
+    /* Mark the connection as failed; the reconnect succeeds but SELECT fails. */
+    cc->select_db = 9999; /* Rejected by every server. */
+    c->err = VALKEY_ERR_IO;
+    c = valkeyClusterGetValkeyContext(cc, node);
+    cc->select_db = 0;
+    assert(c && c->err == VALKEY_ERR_OTHER);
+    assert(cc->err == VALKEY_ERR_OTHER && strcmp(cc->errstr, c->errstr) == 0);
 
     valkeyClusterFree(cc);
 }
@@ -563,6 +666,9 @@ int main(void) {
     test_connect_timeout();
     test_command_timeout();
     test_command_timeout_set_while_connected();
+    test_failed_reconnect();
+    test_failed_tls_init_after_reconnect();
+    test_failed_select_after_reconnect();
 
     test_async_password_ok();
     test_async_password_wrong();
