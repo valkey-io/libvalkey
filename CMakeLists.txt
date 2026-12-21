@@ -24,6 +24,8 @@ OPTION(ENABLE_EXAMPLES "Enable building valkey examples" OFF)
 option(ENABLE_IPV6_TESTS "Enable IPv6 tests requiring special prerequisites" OFF)
 OPTION(ENABLE_RDMA "Build valkey_rdma for RDMA support" OFF)
 OPTION(ENABLE_DLOPEN_RDMA "Build valkey_rdma with dynamic loading" OFF)
+OPTION(ENABLE_CARES "Build with c-ares for non-blocking DNS" OFF)
+OPTION(DISABLE_FFC_IMPL "Disable bundled ffc implementation (use external)" OFF)
 
 # Libvalkey requires C99 (-std=c99)
 SET(CMAKE_C_STANDARD 99)
@@ -46,19 +48,18 @@ set(valkey_sources
     src/command.c
     src/conn.c
     src/crc16.c
+    src/dict.c
+    src/dns.c
     src/net.c
     src/read.c
     src/sockcompat.c
+    src/timer.c
     src/valkey.c
     src/vkutil.c)
 
-# Allow the libvalkey provided sds and dict types to be replaced by
+# Allow the libvalkey provided sds type to be replaced by
 # compatible implementations (like Valkey's).
 # A replaced type is not included in a built archive or shared library.
-if(NOT DICT_INCLUDE_DIR)
-  set(valkey_sources ${valkey_sources} src/dict.c)
-  set(DICT_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
-endif()
 if(NOT SDS_INCLUDE_DIR)
   set(valkey_sources ${valkey_sources} src/sds.c)
   set(SDS_INCLUDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -94,6 +95,29 @@ if(ENABLE_THREADS)
     list(APPEND valkey_compile_definitions VALKEY_USE_THREADS)
 endif()
 
+if(DISABLE_FFC_IMPL)
+    list(APPEND valkey_compile_definitions DISABLE_FFC_IMPL)
+endif()
+
+if(ENABLE_CARES AND NOT WIN32)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(CARES IMPORTED_TARGET libcares)
+    endif()
+    if(CARES_FOUND)
+        list(APPEND valkey_link_libraries PkgConfig::CARES)
+    else()
+        find_library(CARES_LIBRARY NAMES cares)
+        find_path(CARES_INCLUDE_DIR ares.h)
+        if(CARES_LIBRARY AND CARES_INCLUDE_DIR)
+            list(APPEND valkey_link_libraries ${CARES_LIBRARY})
+            include_directories(${CARES_INCLUDE_DIR})
+        else()
+            message(FATAL_ERROR "c-ares not found. Install libcares or disable ENABLE_CARES.")
+        endif()
+    endif()
+endif()
+
 if(valkey_link_libraries)
     target_link_libraries(valkey PUBLIC ${valkey_link_libraries})
 endif()
@@ -102,12 +126,15 @@ if(valkey_compile_definitions)
     target_compile_definitions(valkey PRIVATE ${valkey_compile_definitions})
 endif()
 
+if(ENABLE_CARES AND NOT WIN32)
+    target_compile_definitions(valkey PUBLIC VALKEY_USE_CARES)
+endif()
+
 TARGET_INCLUDE_DIRECTORIES(valkey
     PUBLIC
         $<INSTALL_INTERFACE:include>
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/valkey>
     PRIVATE
-        $<BUILD_INTERFACE:${DICT_INCLUDE_DIR}>
         $<BUILD_INTERFACE:${SDS_INCLUDE_DIR}>
 )
 
@@ -212,7 +239,6 @@ IF(ENABLE_TLS)
         PRIVATE
             $<INSTALL_INTERFACE:include>
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/valkey>
-            $<BUILD_INTERFACE:${DICT_INCLUDE_DIR}>
             $<BUILD_INTERFACE:${SDS_INCLUDE_DIR}>
     )
 
@@ -289,7 +315,6 @@ if(ENABLE_RDMA)
         PRIVATE
             $<INSTALL_INTERFACE:include>
             $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/valkey>
-            $<BUILD_INTERFACE:${DICT_INCLUDE_DIR}>
             $<BUILD_INTERFACE:${SDS_INCLUDE_DIR}>
     )
 
@@ -343,6 +368,9 @@ if(NOT DISABLE_TESTS)
 
   if(valkey_compile_definitions)
     target_compile_definitions(valkey_unittest PRIVATE ${valkey_compile_definitions})
+  endif()
+  if(ENABLE_CARES AND NOT WIN32)
+    target_compile_definitions(valkey_unittest PRIVATE VALKEY_USE_CARES)
   endif()
   if(valkey_link_libraries)
     target_link_libraries(valkey_unittest PUBLIC ${valkey_link_libraries})

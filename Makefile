@@ -12,22 +12,19 @@ TEST_DIR = tests
 
 INCLUDE_DIR = include/valkey
 
-TEST_SRCS = $(TEST_DIR)/client_test.c $(TEST_DIR)/ut_parse_cmd.c $(TEST_DIR)/ut_slotmap_update.c
+TEST_SRCS = $(TEST_DIR)/client_test.c $(TEST_DIR)/ut_parse_cmd.c \
+	    $(TEST_DIR)/ut_slotmap_update.c $(TEST_DIR)/ut_timer.c
 TEST_BINS = $(patsubst $(TEST_DIR)/%.c,$(TEST_DIR)/%,$(TEST_SRCS))
 
 SOURCES = $(filter-out $(SRC_DIR)/tls.c $(SRC_DIR)/rdma.c, $(wildcard $(SRC_DIR)/*.c))
 HEADERS = $(filter-out $(INCLUDE_DIR)/tls.h $(INCLUDE_DIR)/rdma.h, $(wildcard $(INCLUDE_DIR)/*.h))
 
-# Allow the libvalkey provided sds and dict types to be replaced by
+# Allow the libvalkey provided sds type to be replaced by
 # compatible implementations (like Valkey's).
 # A replaced type is not included in a built archive or shared library.
 SDS_INCLUDE_DIR ?= $(SRC_DIR)
-DICT_INCLUDE_DIR ?= $(SRC_DIR)
 ifneq ($(SDS_INCLUDE_DIR),$(SRC_DIR))
   SOURCES := $(filter-out $(SRC_DIR)/sds.c, $(SOURCES))
-endif
-ifneq ($(DICT_INCLUDE_DIR),$(SRC_DIR))
-  SOURCES := $(filter-out $(SRC_DIR)/dict.c, $(SOURCES))
 endif
 
 OBJS = $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
@@ -78,6 +75,11 @@ endif
 DEBUG_FLAGS?= -g -ggdb
 REAL_CFLAGS=$(OPTIMIZATION) -fPIC -fvisibility=hidden $(CPPFLAGS) $(CFLAGS) $(WARNINGS) $(DEBUG_FLAGS) $(PLATFORM_FLAGS)
 REAL_LDFLAGS=$(LDFLAGS)
+
+LIBVALKEY_DISABLE_FFC_IMPL?=0
+ifeq ($(LIBVALKEY_DISABLE_FFC_IMPL),1)
+  REAL_CFLAGS+=-DDISABLE_FFC_IMPL
+endif
 
 DYLIBSUFFIX=so
 STLIBSUFFIX=a
@@ -158,6 +160,17 @@ else
 endif
 ##################### RDMA variables end #####################
 
+#################### c-ares variables start ####################
+USE_CARES?=0
+
+ifeq ($(USE_CARES),1)
+  CFLAGS+=-DVALKEY_USE_CARES
+  CARES_LDFLAGS=-lcares
+else
+  CARES_LDFLAGS=
+endif
+##################### c-ares variables end #####################
+
 # Platform-specific overrides
 uname_S := $(shell uname -s 2>/dev/null || echo not)
 
@@ -216,6 +229,7 @@ else ifeq ($(uname_S),SunOS)
   ifeq ($(HAVE_SUN_CC),1)
     SUN_SHARED_FLAG = -G
     REAL_CFLAGS    += -mt
+    REAL_CFLAGS    += -erroff=E_CONST_PROMOTED_LONG_LONG,E_CONST_PROMOTED_UNSIGNED_LL
     ifeq ($(USE_THREADS),1)
       PTHREAD_FLAGS  += -mt
     endif
@@ -243,7 +257,7 @@ else ifeq ($(uname_S),Darwin)
     -Wl,-install_name,$(PREFIX)/$(LIBRARY_PATH)/$(TLS_DYLIB_PATCH_NAME)
 endif
 
-REAL_LDFLAGS += $(PTHREAD_FLAGS)
+REAL_LDFLAGS += $(PTHREAD_FLAGS) $(CARES_LDFLAGS)
 
 all: dynamic static pkgconfig tests
 
@@ -268,10 +282,10 @@ $(RDMA_STLIBNAME): $(RDMA_OBJS)
 	$(STLIB_MAKE_CMD) $(RDMA_STLIBNAME) $(RDMA_OBJS)
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)
-	$(CC) -std=c99 -pedantic $(REAL_CFLAGS) -I$(INCLUDE_DIR) -I$(SDS_INCLUDE_DIR) -I$(DICT_INCLUDE_DIR) -MMD -MP -c $< -o $@
+	$(CC) -std=c99 -pedantic $(REAL_CFLAGS) -I$(INCLUDE_DIR) -I$(SDS_INCLUDE_DIR) -MMD -MP -c $< -o $@
 
 $(OBJ_DIR)/%.o: $(TEST_DIR)/%.c | $(OBJ_DIR)
-	$(CC) -std=c99 -pedantic $(REAL_CFLAGS) -I$(INCLUDE_DIR) -I$(SDS_INCLUDE_DIR) -I$(DICT_INCLUDE_DIR) -I$(SRC_DIR) -MMD -MP -c $< -o $@
+	$(CC) -std=c99 -pedantic $(REAL_CFLAGS) -I$(INCLUDE_DIR) -I$(SDS_INCLUDE_DIR) -I$(SRC_DIR) -MMD -MP -c $< -o $@
 
 $(TEST_DIR)/%: $(OBJ_DIR)/%.o $(STLIBNAME) $(TLS_STLIB)
 	$(CC) -o $@ $< $(RDMA_STLIB) $(STLIBNAME) $(TLS_STLIB) $(REAL_LDFLAGS) $(TEST_LDFLAGS)

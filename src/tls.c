@@ -287,7 +287,7 @@ valkeyTLSContext *valkeyCreateTLSContextWithOptions(valkeyTLSOptions *options, v
 
     if (capath || cacert_filename) {
 #ifdef _WIN32
-        if (0 == strcmp(cacert_filename, "wincert")) {
+        if (cacert_filename && 0 == strcmp(cacert_filename, "wincert")) {
             win_store = CertOpenSystemStore(NULL, "Root");
             if (!win_store) {
                 if (error)
@@ -376,7 +376,28 @@ static int valkeyTLSConnect(valkeyContext *c, SSL *ssl) {
 
     ERR_clear_error();
 
+    /* Limit each blocking handshake read/write by connect_timeout. */
+    int use_connect_timeout = (c->flags & VALKEY_BLOCK) && c->connect_timeout != NULL &&
+                              c->fd != VALKEY_INVALID_FD && c->funcs && c->funcs->set_timeout;
+    if (use_connect_timeout &&
+        c->funcs->set_timeout(c, *c->connect_timeout) != VALKEY_OK) {
+        vk_free(rssl);
+        return VALKEY_ERR;
+    }
+
     int rv = SSL_connect(rssl->ssl);
+    int saved_errno = errno;
+
+    /* Restore the command_timeout. */
+    if (use_connect_timeout) {
+        if (c->command_timeout != NULL) {
+            c->funcs->set_timeout(c, *c->command_timeout);
+        } else {
+            struct timeval tv_zero = {0, 0};
+            c->funcs->set_timeout(c, tv_zero);
+        }
+    }
+
     if (rv == 1) {
         c->funcs = &valkeyContextTLSFuncs;
         c->privctx = rssl;
@@ -392,15 +413,19 @@ static int valkeyTLSConnect(valkeyContext *c, SSL *ssl) {
     }
 
     if (c->err == 0) {
-        char err[512];
-        if (rv == SSL_ERROR_SYSCALL)
-            snprintf(err, sizeof(err) - 1, "SSL_connect failed: %s", strerror(errno));
-        else {
+        if (rv == SSL_ERROR_SYSCALL || rv == SSL_ERROR_WANT_READ ||
+            rv == SSL_ERROR_WANT_WRITE) {
+            errno = saved_errno;
+            valkeySetErrorFromErrno(c, VALKEY_ERR_IO, "SSL_connect failed");
+        } else {
             unsigned long e = ERR_peek_last_error();
-            snprintf(err, sizeof(err) - 1, "SSL_connect failed: %s",
-                     ERR_reason_error_string(e));
+            /* NULL when OpenSSL has no reason string for the error. */
+            const char *reason = ERR_reason_error_string(e);
+            char err[512];
+            snprintf(err, sizeof(err), "SSL_connect failed: %s",
+                     reason ? reason : "unknown error");
+            valkeySetError(c, VALKEY_ERR_IO, err);
         }
-        valkeySetError(c, VALKEY_ERR_IO, err);
     }
 
     vk_free(rssl);
@@ -491,6 +516,8 @@ static void valkeyTLSFree(void *privctx) {
 static ssize_t valkeyTLSRead(valkeyContext *c, char *buf, size_t bufcap) {
     valkeyTLS *rssl = c->privctx;
 
+    ERR_clear_error();
+
     int nread = SSL_read(rssl->ssl, buf, bufcap);
     if (nread > 0) {
         return nread;
@@ -508,12 +535,11 @@ static ssize_t valkeyTLSRead(valkeyContext *c, char *buf, size_t bufcap) {
              */
             if (errno == EINTR) {
                 return 0;
+            } else if (errno == EAGAIN) {
+                valkeySetError(c, VALKEY_ERR_IO, "Resource temporarily unavailable");
+                return -1;
             } else {
-                const char *msg = NULL;
-                if (errno == EAGAIN) {
-                    msg = "Resource temporarily unavailable";
-                }
-                valkeySetError(c, VALKEY_ERR_IO, msg);
+                valkeySetErrorFromErrno(c, VALKEY_ERR_IO, NULL);
                 return -1;
             }
         }
@@ -524,7 +550,7 @@ static ssize_t valkeyTLSRead(valkeyContext *c, char *buf, size_t bufcap) {
         if (maybeCheckWant(rssl, err)) {
             return 0;
         } else {
-            valkeySetError(c, VALKEY_ERR_IO, NULL);
+            valkeySetErrorFromErrno(c, VALKEY_ERR_IO, NULL);
             return -1;
         }
     }
@@ -534,6 +560,9 @@ static ssize_t valkeyTLSWrite(valkeyContext *c) {
     valkeyTLS *rssl = c->privctx;
 
     size_t len = rssl->lastLen ? rssl->lastLen : sdslen(c->obuf);
+
+    ERR_clear_error();
+
     int rv = SSL_write(rssl->ssl, c->obuf, len);
 
     if (rv > 0) {
@@ -545,7 +574,7 @@ static ssize_t valkeyTLSWrite(valkeyContext *c) {
         if ((c->flags & VALKEY_BLOCK) == 0 && maybeCheckWant(rssl, err)) {
             return 0;
         } else {
-            valkeySetError(c, VALKEY_ERR_IO, NULL);
+            valkeySetErrorFromErrno(c, VALKEY_ERR_IO, NULL);
             return -1;
         }
     }
