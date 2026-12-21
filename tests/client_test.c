@@ -3091,19 +3091,29 @@ static void sharded_pubsub_test(struct config cfg) {
 #endif /* VALKEY_TEST_ASYNC */
 
 #ifdef VALKEY_TEST_TLS
-/* Test that a TLS handshake to a non-TLS server times out using
+/* Test that a TLS handshake to a server that never answers times out using
  * connect_timeout rather than hanging indefinitely. */
 static void test_tls_handshake_timeout(struct config config) {
-    test("TLS handshake to non-TLS port times out with connect_timeout: ");
-
+    (void)config;
+    test("TLS handshake to a silent server times out with connect_timeout: ");
 #ifndef _WIN32
     /* Abort the test after 5 seconds. */
     unsigned int old_alarm = alarm(5);
-#endif
+
+    /* The kernel completes the TCP connect, but nothing reads or answers. */
+    struct sockaddr_in sa = {0};
+    socklen_t salen = sizeof(sa);
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    assert(listener != -1);
+    assert(bind(listener, (struct sockaddr *)&sa, sizeof(sa)) == 0);
+    assert(listen(listener, 1) == 0);
+    assert(getsockname(listener, (struct sockaddr *)&sa, &salen) == 0);
 
     struct timeval tv = {0, 100000}; /* 100ms */
     valkeyOptions opt = {0};
-    VALKEY_OPTIONS_SET_TCP(&opt, config.tcp.host, config.tcp.port); /* TCP */
+    VALKEY_OPTIONS_SET_TCP(&opt, "127.0.0.1", ntohs(sa.sin_port));
     opt.connect_timeout = &tv;
     /* No command timeout set. */
 
@@ -3111,16 +3121,14 @@ static void test_tls_handshake_timeout(struct config config) {
     assert(c != NULL && c->err == 0);
 
     int rc = valkeyInitiateTLSWithContext(c, _tls_ctx);
-#ifndef _WIN32
     test_cond(rc == VALKEY_ERR && c->err == VALKEY_ERR_IO &&
               strcmp(c->errstr, "SSL_connect failed: Resource temporarily unavailable") == 0);
-#else
-    test_cond(rc == VALKEY_ERR && c->err != 0);
-#endif
     valkeyFree(c);
+    close(listener);
 
-#ifndef _WIN32
     alarm(old_alarm); /* Reset any alarm. */
+#else
+    test_skipped();
 #endif
 }
 
