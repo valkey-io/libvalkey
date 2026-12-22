@@ -654,6 +654,44 @@ void test_async_command_timeout(void) {
     event_base_free(base);
 }
 
+/* A node connection completes its connect without a queued command. */
+static struct event_base *eager_base;
+static int eager_connects;
+static void eagerConnectCallback(valkeyAsyncContext *ac, int status) {
+    UNUSED(ac);
+    assert(status == VALKEY_OK);
+    eager_connects++;
+    event_base_loopbreak(eager_base);
+}
+
+void test_async_connect_without_command(void) {
+    eager_base = event_base_new();
+    eager_connects = 0;
+
+    valkeyClusterOptions options = {0};
+    options.initial_nodes = CLUSTER_NODE;
+    options.options = VALKEY_OPT_BLOCKING_INITIAL_UPDATE;
+    options.async_connect_callback = eagerConnectCallback;
+    valkeyClusterOptionsUseLibevent(&options, eager_base);
+
+    valkeyClusterAsyncContext *acc = valkeyClusterAsyncConnectWithOptions(&options);
+    ASSERT_MSG(acc && acc->err == 0, acc ? acc->errstr : "OOM");
+
+    valkeyClusterNodeIterator ni;
+    valkeyClusterInitNodeIterator(&ni, &acc->cc);
+    valkeyClusterNode *node = valkeyClusterNodeNext(&ni);
+    assert(node);
+    assert(valkeyClusterGetValkeyAsyncContext(acc, node) != NULL);
+
+    struct timeval limit = {2, 0};
+    event_base_loopexit(eager_base, &limit);
+    event_base_dispatch(eager_base);
+    assert(eager_connects == 1);
+
+    valkeyClusterAsyncFree(acc);
+    event_base_free(eager_base);
+}
+
 int main(void) {
 
     test_unsupported_option();
@@ -677,6 +715,7 @@ int main(void) {
     test_async_multicluster();
     test_async_connect_timeout();
     test_async_command_timeout();
+    test_async_connect_without_command();
 
     return 0;
 }
