@@ -127,7 +127,7 @@ if(valkey_compile_definitions)
 endif()
 
 if(ENABLE_CARES AND NOT WIN32)
-    target_compile_definitions(valkey PUBLIC VALKEY_USE_CARES)
+    target_compile_definitions(valkey PRIVATE VALKEY_USE_CARES)
 endif()
 
 TARGET_INCLUDE_DIRECTORIES(valkey

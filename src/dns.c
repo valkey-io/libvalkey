@@ -166,6 +166,34 @@ static int caresAddrInfoToAddrInfo(struct ares_addrinfo *cai,
     return 0;
 }
 
+/* Copy a getaddrinfo() result so it can be freed with valkeyFreeAddrInfo().
+ * Returns 0 on success, -1 on OOM. */
+static int copyAddrInfo(const struct addrinfo *src, struct addrinfo **out) {
+    struct addrinfo *head = NULL, *tail = NULL;
+
+    for (; src != NULL; src = src->ai_next) {
+        struct addrinfo *ai = vk_calloc(1, sizeof(*ai) + src->ai_addrlen);
+        if (ai == NULL) {
+            valkeyFreeAddrInfo(head);
+            return -1;
+        }
+        ai->ai_family = src->ai_family;
+        ai->ai_socktype = src->ai_socktype;
+        ai->ai_protocol = src->ai_protocol;
+        ai->ai_addrlen = src->ai_addrlen;
+        ai->ai_addr = (struct sockaddr *)((char *)ai + sizeof(*ai));
+        memcpy(ai->ai_addr, src->ai_addr, src->ai_addrlen);
+
+        if (tail)
+            tail->ai_next = ai;
+        else
+            head = ai;
+        tail = ai;
+    }
+    *out = head;
+    return 0;
+}
+
 void valkeyFreeAddrInfo(struct addrinfo *ai) {
     while (ai) {
         struct addrinfo *next = ai->ai_next;
@@ -229,6 +257,24 @@ static void caresPollLoop(ares_channel_t *channel, struct caresSockState *st,
     }
 }
 
+/* An IP literal needs no DNS. getaddrinfo() also handles scoped IPv6 literals
+ * like fe80::1%eth0, which c-ares does not. Returns 0 with result set,
+ * EAI_MEMORY, or EAI_NONAME when getaddrinfo() fails and c-ares should be tried. */
+static int resolveIpLiteral(const char *host, const char *portstr,
+                            struct addrinfo **result) {
+    struct addrinfo hints, *res = NULL;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_NUMERICHOST;
+    if (getaddrinfo(host, portstr, &hints, &res) != 0)
+        return EAI_NONAME;
+
+    int rv = copyAddrInfo(res, result) == 0 ? 0 : EAI_MEMORY;
+    freeaddrinfo(res);
+    return rv;
+}
+
 /* Resolve hostname using c-ares with a poll loop bounded by timeout_ms.
  * Returns 0 on success (result set), or a getaddrinfo-compatible error code. */
 static int valkeyResolveCares(const char *host, int port, int flags,
@@ -243,6 +289,13 @@ static int valkeyResolveCares(const char *host, int port, int flags,
     long effective_timeout = timeout_ms;
     if (effective_timeout <= 0 || effective_timeout >= INT_MAX)
         effective_timeout = VALKEY_DNS_DEFAULT_TIMEOUT_MS;
+
+    char portstr[6];
+    snprintf(portstr, sizeof(portstr), "%d", port);
+
+    rv = resolveIpLiteral(host, portstr, result);
+    if (rv != EAI_NONAME)
+        return rv;
 
     pthread_once(&cares_init_once, valkeyCaresLibraryInit);
 
@@ -264,13 +317,8 @@ static int valkeyResolveCares(const char *host, int port, int flags,
         hints.ai_family = AF_UNSPEC;
     else if (flags & VALKEY_PREFER_IPV6)
         hints.ai_family = AF_INET6;
-    else if (strchr(host, ':') != NULL)
-        hints.ai_family = AF_INET6; /* IPv6 literal */
     else
         hints.ai_family = AF_INET;
-
-    char portstr[6];
-    snprintf(portstr, sizeof(portstr), "%d", port);
 
     ares_getaddrinfo(channel, host, portstr, &hints, caresCallback, &res);
 
@@ -296,8 +344,8 @@ static int valkeyResolveCares(const char *host, int port, int flags,
         res.done = 0;
         res.status = 0;
 
+        /* The retry gets what is left of the budget. */
         ares_getaddrinfo(channel, host, portstr, &hints, caresCallback, &res);
-        start = valkeyDnsPollMillis();
         caresPollLoop(channel, &sockstate, &res, start, effective_timeout);
 
         if (res.done && res.status == ARES_SUCCESS && res.ai) {

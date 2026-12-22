@@ -50,6 +50,9 @@ When a hostname resolves to multiple addresses, libvalkey will try each address 
 #### DNS resolution with c-ares
 
 When built with c-ares support (`USE_CARES=1` / `-DENABLE_CARES=1`), DNS resolution uses c-ares instead of `getaddrinfo()`. This provides timeout-bounded DNS resolution using `connect_timeout` (defaulting to 5 seconds if unset), preventing indefinite hangs when DNS servers are slow or unreachable.
+The DNS lookup gets its own `connect_timeout`, in addition to the TCP connect.
+IP addresses, including scoped IPv6 addresses like `fe80::1%eth0`, are used directly without a DNS lookup.
+c-ares reads `/etc/hosts` and the system DNS configuration itself, so other name services (for example `mdns` or `ldap` in `/etc/nsswitch.conf`) are not used.
 
 c-ares support is available on Linux, macOS, and FreeBSD (not Windows).
 
