@@ -39,6 +39,7 @@
 #include "alloc.h"
 #include "command.h"
 #include "dict.h"
+#include "valkey_private.h"
 #include "vkutil.h"
 
 #include <sds.h>
@@ -1553,13 +1554,19 @@ valkeyContext *valkeyClusterGetValkeyContext(valkeyClusterContext *cc,
                 cc->on_connect(c, c->err ? VALKEY_ERR : VALKEY_OK);
             }
 
-            if (cc->tls && cc->tls_init_fn(c, cc->tls) != VALKEY_OK) {
+            if (c->err == 0) {
+                if (cc->tls && cc->tls_init_fn(c, cc->tls) != VALKEY_OK) {
+                    valkeyClusterSetError(cc, c->err, c->errstr);
+                } else if (authenticate(cc, c) != VALKEY_OK ||
+                           select_db(cc, c) != VALKEY_OK) {
+                    /* authenticate() and select_db() set cc->err when failing.
+                     * Fail the connection so it's not used unauthenticated. */
+                    if (c->err == 0)
+                        valkeySetError(c, cc->err, cc->errstr);
+                }
+            } else {
                 valkeyClusterSetError(cc, c->err, c->errstr);
             }
-            /* Authenticate and select a logical database when configured.
-             * cc->err and cc->errstr are set when failing. */
-            authenticate(cc, c);
-            select_db(cc, c);
         }
 
         return c;
