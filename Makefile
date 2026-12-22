@@ -148,7 +148,7 @@ ifeq ($(USE_RDMA),1)
   RDMA_OBJS=$(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(RDMA_SOURCES))
   ifeq ($(USE_DLOPEN_RDMA),1)
       CFLAGS += -DDLOPEN_RDMA
-      RDMA_LDFLAGS=
+      RDMA_LDFLAGS=-ldl
   else
       RDMA_LDFLAGS=-lrdmacm -libverbs
   endif
