@@ -142,6 +142,9 @@ void valkeyContextRegisterUserfdFuncs(void);
 
 void valkeyContextSetFuncs(valkeyContext *c);
 
+valkeyContext *valkeyConnectWithOptionsInternal(const valkeyOptions *options,
+                                                int defer_connect);
+
 long long valkeyFormatSdsCommandArgv(sds *target, int argc, const char **argv, const size_t *argvlen);
 
 #endif /* VALKEY_VK_PRIVATE_H */

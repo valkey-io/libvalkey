@@ -863,7 +863,8 @@ int valkeyReconnect(valkeyContext *c) {
     return VALKEY_OK;
 }
 
-valkeyContext *valkeyConnectWithOptions(const valkeyOptions *options) {
+valkeyContext *valkeyConnectWithOptionsInternal(const valkeyOptions *options,
+                                                int defer_connect) {
     valkeyContext *c;
 
     if (options->type >= VALKEY_CONN_MAX) {
@@ -920,16 +921,23 @@ valkeyContext *valkeyConnectWithOptions(const valkeyOptions *options) {
         return c;
     }
 
-    if (options->attach_fn && options->type == VALKEY_CONN_TCP)
+    if (defer_connect && options->type == VALKEY_CONN_TCP)
         c->flags |= VALKEY_CONNECT_DEFERRED;
 
     c->funcs->connect(c, options);
-    if (c->err == 0 && c->fd != VALKEY_INVALID_FD &&
-        options->command_timeout != NULL && (c->flags & VALKEY_BLOCK)) {
+    if (c->err) {
+        /* No connect is pending after a failure. */
+        c->flags &= ~VALKEY_CONNECT_DEFERRED;
+    } else if (c->fd != VALKEY_INVALID_FD && options->command_timeout != NULL &&
+               (c->flags & VALKEY_BLOCK)) {
         c->funcs->set_timeout(c, *options->command_timeout);
     }
 
     return c;
+}
+
+valkeyContext *valkeyConnectWithOptions(const valkeyOptions *options) {
+    return valkeyConnectWithOptionsInternal(options, 0 /* connect now */);
 }
 
 /* Connect to a server instance. On error the field error in the returned

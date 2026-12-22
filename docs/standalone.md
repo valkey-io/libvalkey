@@ -347,8 +347,10 @@ The context object is always freed after the disconnect callback fired.
 The example above uses the two-step pattern: create the context, then attach an event-loop adapter separately.
 As an alternative, you can specify the adapter as part of the `valkeyOptions` using the `attach_fn` and `attach_data` fields.
 When set, `valkeyAsyncConnectWithOptions()` attaches the adapter and registers the file descriptor with the event loop for you, in a single call.
+If the connect fails immediately, `ac->err` is set and `attach_fn` is not called.
 You can also supply the connect and disconnect callbacks via `async_connect_callback` and `async_disconnect_callback`.
-These are registered before the connect is initiated, so no connect event is missed even if the event loop is already running.
+Together with `attach_fn`, they are registered before the adapter is attached, so no connect event is missed even if the event loop is already running.
+Without `attach_fn`, the connect is only watched once a command is sent after you attach the adapter.
 
 ```c
 valkeyOptions options = {0};
@@ -375,7 +377,9 @@ For TCP connections, the actual connect is deferred until after the context is f
 Unix socket connections connect immediately.
 
 The legacy pattern of attaching the adapter after connecting (as shown in the example above) remains fully supported; all of these option fields are optional.
-The callbacks can still be set afterwards with `valkeyAsyncSetConnectCallback` / `valkeyAsyncSetDisconnectCallback`, but doing so via the options is race-free when the event loop is already running.
+The callbacks can still be set afterwards with `valkeyAsyncSetConnectCallback` / `valkeyAsyncSetDisconnectCallback`.
+Setting them via the options together with `attach_fn` ensures they are in place before the adapter is attached.
+`valkeyConnectWithOptions()` ignores `attach_fn`.
 
 ### Executing commands
 

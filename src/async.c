@@ -195,7 +195,7 @@ valkeyAsyncContext *valkeyAsyncConnectWithOptions(const valkeyOptions *options) 
     myOptions.options |= VALKEY_OPT_NO_PUSH_AUTOFREE;
 
     myOptions.options |= VALKEY_OPT_NONBLOCK;
-    c = valkeyConnectWithOptions(&myOptions);
+    c = valkeyConnectWithOptionsInternal(&myOptions, myOptions.attach_fn != NULL);
     if (c == NULL) {
         return NULL;
     }
@@ -217,7 +217,7 @@ valkeyAsyncContext *valkeyAsyncConnectWithOptions(const valkeyOptions *options) 
         valkeyAsyncSetDisconnectCallback(ac, myOptions.async_disconnect_callback);
 
     /* Attach adapter and initiate connect if adapter was provided. */
-    if (myOptions.attach_fn) {
+    if (myOptions.attach_fn && c->err == 0) {
         if (c->flags & VALKEY_CONNECT_DEFERRED) {
             c->flags &= ~VALKEY_CONNECT_DEFERRED;
             c->funcs->connect(c, &myOptions);

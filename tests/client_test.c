@@ -495,6 +495,53 @@ static void test_append_formatted_commands(struct config config) {
     disconnect(c, 0);
 }
 
+static int failing_attach_calls;
+static int failingAttach(valkeyAsyncContext *ac, void *data) {
+    (void)ac;
+    (void)data;
+    failing_attach_calls++;
+    return VALKEY_ERR;
+}
+
+static void test_options_attach_fn(struct config cfg) {
+    valkeyOptions options = {0};
+    VALKEY_OPTIONS_SET_TCP(&options, cfg.tcp.host, cfg.tcp.port);
+    options.attach_fn = valkeyPollAttachAdapter;
+
+    test("A blocking connect ignores attach_fn: ");
+    valkeyContext *c = valkeyConnectWithOptions(&options);
+    assert(c);
+    valkeyReply *reply = valkeyCommand(c, "PING");
+    test_cond(c->err == 0 && c->fd != VALKEY_INVALID_FD && reply != NULL &&
+              reply->type == VALKEY_REPLY_STATUS && strcmp(reply->str, "PONG") == 0);
+    freeReplyObject(reply);
+    valkeyFree(c);
+
+    test("A failed async connect skips attach_fn and keeps its error: ");
+    memset(&options, 0, sizeof(options));
+    VALKEY_OPTIONS_SET_UNIX(&options, "/tmp/libvalkey-no-such-socket");
+    options.attach_fn = failingAttach;
+    failing_attach_calls = 0;
+    valkeyAsyncContext *ac = valkeyAsyncConnectWithOptions(&options);
+    assert(ac);
+    test_cond(ac->err != 0 && failing_attach_calls == 0 &&
+              strcmp(ac->errstr, "Failed to attach event adapter") != 0);
+    valkeyAsyncFree(ac);
+
+    test("A failed deferred connect is not left deferred: ");
+    struct timeval invalid = {-1, 0};
+    memset(&options, 0, sizeof(options));
+    VALKEY_OPTIONS_SET_TCP(&options, cfg.tcp.host, cfg.tcp.port);
+    options.connect_timeout = &invalid;
+    options.attach_fn = failingAttach;
+    failing_attach_calls = 0;
+    ac = valkeyAsyncConnectWithOptions(&options);
+    assert(ac);
+    test_cond(ac->err != 0 && failing_attach_calls == 0 &&
+              !(ac->c.flags & VALKEY_CONNECT_DEFERRED));
+    valkeyAsyncFree(ac);
+}
+
 static void test_tcp_options(struct config cfg) {
     valkeyContext *c;
 
@@ -3300,6 +3347,7 @@ int main(int argc, char **argv) {
     test_invalid_timeout_errors(cfg);
     test_append_formatted_commands(cfg);
     test_tcp_options(cfg);
+    test_options_attach_fn(cfg);
     if (throughput)
         test_throughput(cfg);
 
