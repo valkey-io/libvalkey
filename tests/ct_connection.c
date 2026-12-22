@@ -290,7 +290,7 @@ void test_failed_reconnect(void) {
     valkeyClusterContext *cc = valkeyClusterConnectWithOptions(&options);
     ASSERT_MSG(cc && cc->err == 0, cc ? cc->errstr : "OOM");
 
-    valkeyClusterNode *node = valkeyClusterGetNodeByKey(cc, (char *)"key1");
+    valkeyClusterNode *node = valkeyClusterGetNodeByKey(cc, (char *)"key1", 4);
     assert(node);
     valkeyContext *c = valkeyClusterGetValkeyContext(cc, node);
     assert(c && c->err == 0);
@@ -324,7 +324,7 @@ void test_failed_tls_init_after_reconnect(void) {
     valkeyClusterContext *cc = valkeyClusterConnectWithOptions(&options);
     ASSERT_MSG(cc && cc->err == 0, cc ? cc->errstr : "OOM");
 
-    valkeyClusterNode *node = valkeyClusterGetNodeByKey(cc, (char *)"key1");
+    valkeyClusterNode *node = valkeyClusterGetNodeByKey(cc, (char *)"key1", 4);
     assert(node);
     valkeyContext *c = valkeyClusterGetValkeyContext(cc, node);
     assert(c && c->err == 0);
@@ -349,7 +349,7 @@ void test_failed_select_after_reconnect(void) {
     valkeyClusterContext *cc = valkeyClusterConnectWithOptions(&options);
     ASSERT_MSG(cc && cc->err == 0, cc ? cc->errstr : "OOM");
 
-    valkeyClusterNode *node = valkeyClusterGetNodeByKey(cc, (char *)"key1");
+    valkeyClusterNode *node = valkeyClusterGetNodeByKey(cc, (char *)"key1", 4);
     assert(node);
     valkeyContext *c = valkeyClusterGetValkeyContext(cc, node);
     assert(c && c->err == 0);
