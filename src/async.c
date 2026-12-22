@@ -916,6 +916,11 @@ static void valkeyAsyncCommandTimeoutCallback(void *privdata) {
 }
 
 void refreshTimeout(valkeyAsyncContext *ac) {
+    /* Without an adapter that can schedule timers nothing runs them. The timer
+     * is started by the first read or write request after such an adapter is attached. */
+    if (ac->ev.scheduleTimer == NULL)
+        return;
+
     if (ac->c.flags & VALKEY_CONNECTED) {
         struct timeval *tvp = ac->c.command_timeout;
         if (!VALKEY_TIMER_ISSET(tvp))

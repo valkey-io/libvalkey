@@ -3020,6 +3020,30 @@ static void test_async_polling(struct config config) {
         assert(astest.ac == NULL);
         test_cond(astest.connect_status == VALKEY_ERR);
         config = defaultconfig;
+
+        /* The callbacks are registered before the adapter is attached. */
+        test("Async connect timeout with callbacks and adapter in options: ");
+        memset(&astest, 0, sizeof(astest));
+        astest.testno = ASTEST_CONN_TIMEOUT;
+        astest.connect_status = astest.disconnect_status = -2;
+        struct timeval tv = {0, 100000};
+        valkeyOptions options = {0};
+        VALKEY_OPTIONS_SET_TCP(&options, "192.168.254.254", config.tcp.port); /* blackhole ip */
+        options.connect_timeout = &tv;
+        options.async_connect_callback = connectCallback;
+        options.async_disconnect_callback = disconnectCallback;
+        options.attach_fn = valkeyPollAttachAdapter;
+        c = valkeyAsyncConnectWithOptions(&options);
+        assert(c && c->err == 0);
+        astest.ac = c;
+        c->data = &astest;
+        c->dataCleanup = asCleanup;
+        for (int i = 0; i < 30 && astest.connected == 0; i++)
+            valkeyPollTick(c, 0.1);
+        test_cond(astest.connected == -1 && astest.connect_status == VALKEY_ERR &&
+                  astest.ac == NULL);
+        if (astest.ac != NULL)
+            valkeyAsyncFree(c);
     }
 
     /* Test a ping/pong after connection */
