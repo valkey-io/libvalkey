@@ -820,6 +820,26 @@ static void test_reply_reader(void) {
     freeReplyObject(reply);
     valkeyReaderFree(reader);
 
+    test("Parses a RESP3 double that underflows as zero: ");
+    reader = valkeyReaderCreate();
+    valkeyReaderFeed(reader, ",-1e-400\r\n", 10);
+    ret = valkeyReaderGetReply(reader, &reply);
+    test_cond(ret == VALKEY_OK &&
+              ((valkeyReply *)reply)->type == VALKEY_REPLY_DOUBLE &&
+              ((valkeyReply *)reply)->dval == 0 && signbit(((valkeyReply *)reply)->dval) &&
+              strcmp(((valkeyReply *)reply)->str, "-1e-400") == 0);
+    freeReplyObject(reply);
+    valkeyReaderFree(reader);
+
+    test("Set error on a RESP3 double that overflows: ");
+    reader = valkeyReaderCreate();
+    valkeyReaderFeed(reader, ",1e400\r\n", 8);
+    ret = valkeyReaderGetReply(reader, &reply);
+    test_cond(ret == VALKEY_ERR &&
+              strcasecmp(reader->errstr, "Bad double value") == 0);
+    freeReplyObject(reply);
+    valkeyReaderFree(reader);
+
     test("Correctly parses RESP3 double INFINITY: ");
     reader = valkeyReaderCreate();
     valkeyReaderFeed(reader, ",inf\r\n", 6);
