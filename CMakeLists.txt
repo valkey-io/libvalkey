@@ -13,6 +13,13 @@ getDefinedVersion(VERSION_PATCH)
 set(VERSION "${VERSION_MAJOR}.${VERSION_MINOR}.${VERSION_PATCH}")
 message("Detected libvalkey version: ${VERSION}")
 
+# Before 1.0 a minor release may break the ABI, so it is part of the SONAME.
+if(VERSION_MAJOR EQUAL 0)
+  set(SOVERSION "${VERSION_MAJOR}.${VERSION_MINOR}")
+else()
+  set(SOVERSION "${VERSION_MAJOR}")
+endif()
+
 project(libvalkey LANGUAGES "C" VERSION "${VERSION}")
 INCLUDE(GNUInstallDirs)
 
@@ -70,7 +77,7 @@ ADD_LIBRARY(valkey::valkey ALIAS valkey)
 set_target_properties(valkey PROPERTIES
   C_VISIBILITY_PRESET hidden
   WINDOWS_EXPORT_ALL_SYMBOLS TRUE
-  SOVERSION "${VERSION_MAJOR}"
+  SOVERSION "${SOVERSION}"
   VERSION "${VERSION}")
 
 if(MSVC)
@@ -207,8 +214,15 @@ else()
 endif()
 SET(INCLUDE_INSTALL_DIR include)
 include(CMakePackageConfigHelpers)
+# Before 1.0 a minor release may break the ABI, so find_package() only accepts the same minor.
+# SameMinorVersion needs CMake 3.11; older versions fall back to SameMajorVersion.
+if(VERSION_MAJOR EQUAL 0 AND NOT CMAKE_VERSION VERSION_LESS 3.11)
+  set(PACKAGE_COMPATIBILITY SameMinorVersion)
+else()
+  set(PACKAGE_COMPATIBILITY SameMajorVersion)
+endif()
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/valkey-config-version.cmake"
-                                 COMPATIBILITY SameMajorVersion)
+                                 COMPATIBILITY ${PACKAGE_COMPATIBILITY})
 configure_package_config_file(valkey-config.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/valkey-config.cmake
                               INSTALL_DESTINATION ${CMAKE_CONF_INSTALL_DIR}
                               PATH_VARS INCLUDE_INSTALL_DIR)
@@ -245,7 +259,7 @@ IF(ENABLE_TLS)
     set_target_properties(valkey_tls PROPERTIES
       C_VISIBILITY_PRESET hidden
       WINDOWS_EXPORT_ALL_SYMBOLS TRUE
-      SOVERSION "${VERSION_MAJOR}"
+      SOVERSION "${SOVERSION}"
       VERSION "${VERSION}")
     if(MSVC)
       # Produce object files that contain debug info.
@@ -321,7 +335,7 @@ if(ENABLE_RDMA)
     set_target_properties(valkey_rdma PROPERTIES
       C_VISIBILITY_PRESET hidden
       WINDOWS_EXPORT_ALL_SYMBOLS TRUE
-      SOVERSION "${VERSION_MAJOR}"
+      SOVERSION "${SOVERSION}"
       VERSION "${VERSION}")
     configure_file(valkey_rdma.pc.in valkey_rdma.pc @ONLY)
 
