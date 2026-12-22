@@ -842,8 +842,8 @@ void valkeyAsyncHandleWrite(valkeyAsyncContext *ac) {
 }
 
 /* Add a timer and notify the adapter if rescheduling is needed. */
-valkeyTimer *valkeyAsyncAddTimer(valkeyAsyncContext *ac, struct timeval timeout,
-                                 valkeyTimerProc proc, void *privdata) {
+static valkeyTimer *valkeyAsyncAddTimer(valkeyAsyncContext *ac, struct timeval timeout,
+                                        valkeyTimerProc proc, void *privdata) {
     valkeyTimerList *list = ac->timer_list;
     valkeyTimer *old_head = list->head;
     valkeyTimer *t = valkeyTimerAdd(list, timeout, proc, privdata);
