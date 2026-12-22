@@ -681,6 +681,7 @@ static int valkeyContextConnectUnix(valkeyContext *c, const valkeyOptions *optio
     /* We currently do not support Unix sockets for Windows. */
     /* TODO(m): https://devblogs.microsoft.com/commandline/af_unix-comes-to-windows/ */
     errno = EPROTONOSUPPORT;
+    valkeySetError(c, VALKEY_ERR_OTHER, "Unix sockets are not supported on Windows");
     return VALKEY_ERR;
 #endif /* _WIN32 */
 oom:

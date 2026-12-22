@@ -231,15 +231,17 @@ typedef struct {
     valkeyAsyncPushFn *async_push_cb;
 
     /* Optional event-loop adapter. When set, valkeyAsyncConnectWithOptions
-     * attaches the adapter automatically. */
+     * attaches the adapter automatically, unless the connect fails immediately
+     * and ac->err is set. Ignored by valkeyConnectWithOptions. */
     int (*attach_fn)(struct valkeyAsyncContext *ac, void *attach_data);
     void *attach_data;
 
-    /* Optional async connect/disconnect callbacks. When set,
-     * valkeyAsyncConnectWithOptions registers them on the context before the
-     * connect is initiated, so no connect event can be missed even when the
-     * event loop is already running. Equivalent to calling
-     * valkeyAsyncSetConnectCallback / valkeyAsyncSetDisconnectCallback. */
+    /* Optional async connect/disconnect callbacks, registered by
+     * valkeyAsyncConnectWithOptions before the adapter is attached.
+     * With attach_fn set, no connect event is missed even when the event loop
+     * is already running. Without it, the connect is only watched once a
+     * command is sent after attaching, as for valkeyAsyncSetConnectCallback
+     * called before attaching. */
     void (*async_connect_callback)(struct valkeyAsyncContext *ac, int status);
     void (*async_disconnect_callback)(const struct valkeyAsyncContext *ac, int status);
 } valkeyOptions;
