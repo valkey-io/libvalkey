@@ -899,7 +899,7 @@ static void valkeyAsyncCommandTimeoutCallback(void *privdata) {
      * alive. Restart the timer rather than timing out. */
     if (ac->timeout_reply_count > 0) {
         ac->timeout_reply_count = 0;
-        refreshTimeout(ac);
+        valkeyAsyncRefreshTimeout(ac);
         return;
     }
 
@@ -915,7 +915,7 @@ static void valkeyAsyncCommandTimeoutCallback(void *privdata) {
     valkeyAsyncDisconnectInternal(ac);
 }
 
-void refreshTimeout(valkeyAsyncContext *ac) {
+void valkeyAsyncRefreshTimeout(valkeyAsyncContext *ac) {
     /* Without an adapter that can schedule timers nothing runs them. The timer
      * is started by the first read or write request after such an adapter is attached. */
     if (ac->ev.scheduleTimer == NULL)

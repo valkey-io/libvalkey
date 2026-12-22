@@ -35,7 +35,7 @@
 
 #define _EL_ADD_READ(ctx)                      \
     do {                                       \
-        refreshTimeout(ctx);                   \
+        valkeyAsyncRefreshTimeout(ctx);        \
         if ((ctx)->ev.addRead)                 \
             (ctx)->ev.addRead((ctx)->ev.data); \
     } while (0)
@@ -46,7 +46,7 @@
     } while (0)
 #define _EL_ADD_WRITE(ctx)                      \
     do {                                        \
-        refreshTimeout(ctx);                    \
+        valkeyAsyncRefreshTimeout(ctx);         \
         if ((ctx)->ev.addWrite)                 \
             (ctx)->ev.addWrite((ctx)->ev.data); \
     } while (0)
@@ -63,7 +63,7 @@
     } while (0)
 
 /* Visible although private since required by libvalkey_tls.so */
-LIBVALKEY_API void refreshTimeout(valkeyAsyncContext *ac);
+LIBVALKEY_API void valkeyAsyncRefreshTimeout(valkeyAsyncContext *ac);
 LIBVALKEY_API void valkeyAsyncDisconnectInternal(valkeyAsyncContext *ac);
 LIBVALKEY_API void valkeyProcessCallbacks(valkeyAsyncContext *ac);
 
