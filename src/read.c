@@ -329,7 +329,9 @@ static int processLineItem(valkeyReader *r) {
                 d = NAN; /* nan. */
             } else {
                 res = ffc_from_chars_double_options(p, p + len, &d, options);
-                if (res.outcome != FFC_OUTCOME_OK || res.ptr != p + len || !isfinite(d)) {
+                /* An underflow gives a finite value (zero), as with strtod(). */
+                if ((res.outcome != FFC_OUTCOME_OK && res.outcome != FFC_OUTCOME_OUT_OF_RANGE) ||
+                    res.ptr != p + len || !isfinite(d)) {
                     valkeyReaderSetError(r, VALKEY_ERR_PROTOCOL, "Bad double value");
                     return VALKEY_ERR;
                 }
