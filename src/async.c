@@ -422,6 +422,9 @@ static void valkeyAsyncFreeInternal(valkeyAsyncContext *ac) {
         valkeyTimerListFree(ac->timer_list);
         vk_free(ac->timer_list);
         ac->timer_list = NULL;
+        /* The disconnect callback may call valkeyAsyncSetTimeout(). */
+        ac->connect_timer = NULL;
+        ac->command_timer = NULL;
     }
 
     /* Signal event lib to clean up */

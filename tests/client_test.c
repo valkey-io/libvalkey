@@ -2617,6 +2617,47 @@ static void test_command_timeout_not_fired_on_reply(struct config config) {
     test_cond(count == 3);
 }
 
+static int clear_timeout_disconnects;
+
+static void clear_timeout_disconnect_cb(const valkeyAsyncContext *ac, int status) {
+    (void)status;
+    struct timeval tv = {0};
+    assert(valkeyAsyncSetTimeout((valkeyAsyncContext *)ac, tv) == VALKEY_OK);
+    clear_timeout_disconnects++;
+    event_base_loopbreak(base);
+}
+
+static void disconnect_on_reply_cb(valkeyAsyncContext *ac, void *reply, void *privdata) {
+    (void)reply;
+    (void)privdata;
+    valkeyAsyncDisconnect(ac);
+}
+
+static void test_clear_command_timeout_in_disconnect_callback(struct config config) {
+    test("Command timeout can be cleared in the disconnect callback: ");
+    base = event_base_new();
+    struct event *timeout = evtimer_new(base, timeout_cb, NULL);
+    struct timeval timeout_tv = {.tv_sec = 10};
+    evtimer_add(timeout, &timeout_tv);
+
+    valkeyOptions options = get_server_tcp_options(config);
+    valkeyAsyncContext *ac = valkeyAsyncConnectWithOptions(&options);
+    assert(ac != NULL && ac->err == 0);
+    valkeyLibeventAttach(ac, base);
+    valkeyAsyncSetDisconnectCallback(ac, clear_timeout_disconnect_cb);
+
+    /* The command arms the command timer, which is still set at disconnect. */
+    struct timeval command_timeout = {.tv_sec = 5};
+    valkeyAsyncSetTimeout(ac, command_timeout);
+    valkeyAsyncCommand(ac, disconnect_on_reply_cb, NULL, "PING");
+
+    event_base_dispatch(base);
+    event_free(timeout);
+    event_base_free(base);
+
+    test_cond(clear_timeout_disconnects == 1);
+}
+
 struct continuous_write_state {
     valkeyAsyncContext *ac;
     struct event *write_ev;
@@ -3461,6 +3502,7 @@ int main(int argc, char **argv) {
         test_command_timeout_during_pubsub(cfg);
     }
     test_command_timeout_not_fired_on_reply(cfg);
+    test_clear_command_timeout_in_disconnect_callback(cfg);
     test_command_timeout_with_continuous_writes(cfg);
 
     if (enable_cluster_tests) {
