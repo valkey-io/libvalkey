@@ -18,7 +18,7 @@ The type `sds` is removed from the public API.
 ### Renamed API functions
 
 * `redisAsyncSetConnectCallbackNC` is renamed to `valkeyAsyncSetConnectCallback`.
-* `freeReplyObject` is renamed to `valkeyFreeReplyObject`.
+* `freeReplyObject` is renamed to `valkeyFreeReplyObject`. The old name is still available as a macro unless `VALKEY_NO_DEPRECATED` is defined.
 
 ### Removed API functions
 
