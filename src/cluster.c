@@ -994,12 +994,10 @@ static int clusterUpdateRouteSendCommand(valkeyClusterContext *cc,
     return VALKEY_OK;
 }
 
-/* Receives and handles a CLUSTER SLOTS or CLUSTER NODES reply from node with
- * context c. */
+/* Handle a CLUSTER SLOTS or CLUSTER NODES reply, reading it if still pending. */
 static int clusterUpdateRouteHandleReply(valkeyClusterContext *cc,
-                                         valkeyContext *c) {
-    valkeyReply *reply = NULL;
-    if (valkeyGetReply(c, (void **)&reply) != VALKEY_OK) {
+                                         valkeyContext *c, valkeyReply *reply) {
+    if (reply == NULL && valkeyGetReply(c, (void **)&reply) != VALKEY_OK) {
         valkeyClusterSetError(cc, c->err, c->errstr);
         return VALKEY_ERR;
     }
@@ -1130,7 +1128,7 @@ int valkeyClusterUpdateSlotmap(valkeyClusterContext *cc) {
         if (c == NULL)
             continue;
         if (clusterUpdateRouteSendCommand(cc, c) != VALKEY_OK ||
-            clusterUpdateRouteHandleReply(cc, c) != VALKEY_OK) {
+            clusterUpdateRouteHandleReply(cc, c, NULL) != VALKEY_OK) {
             valkeyFree(node->con);
             node->con = NULL;
             continue;
@@ -1853,6 +1851,8 @@ oom:
 static void *valkey_cluster_command_execute(valkeyClusterContext *cc,
                                             struct cmd *command) {
     void *reply = NULL;
+    void *slotmap_reply = NULL;
+    replyErrorType error_type = CLUSTER_NO_ERROR;
     valkeyClusterNode *node;
     valkeyContext *c = NULL;
     valkeyContext *c_updating_route = NULL;
@@ -1893,8 +1893,26 @@ retry:
         }
     }
 
-moved_retry:
-ask_retry:
+send_command:
+    /* Read any pending slotmap reply before reusing this connection for
+     * ASKING or the command. Applying it now could free the target node. */
+    if (c == c_updating_route && slotmap_reply == NULL &&
+        valkeyGetReply(c, &slotmap_reply) != VALKEY_OK) {
+        valkeyClusterSetError(cc, c->err, c->errstr);
+        cc->need_update_route = 1;
+        c_updating_route = NULL;
+        goto error;
+    }
+
+    if (error_type == CLUSTER_ERR_ASK) {
+        reply = valkeyCommand(c, VALKEY_COMMAND_ASKING);
+        if (reply == NULL) {
+            valkeyClusterSetError(cc, c->err, c->errstr);
+            goto error;
+        }
+        valkeyFreeReplyObject(reply);
+        reply = NULL;
+    }
 
     if (valkeyAppendFormattedCommand(c, command->cmd, command->clen) !=
         VALKEY_OK) {
@@ -1919,7 +1937,7 @@ ask_retry:
         goto error;
     }
 
-    replyErrorType error_type = getReplyErrorType(reply);
+    error_type = getReplyErrorType(reply);
     if (error_type > CLUSTER_NO_ERROR && error_type < CLUSTER_ERR_OTHER) {
         cc->retry_count++;
         if (cc->retry_count > cc->max_retry_count) {
@@ -1967,7 +1985,7 @@ ask_retry:
                 goto error;
             }
 
-            goto moved_retry;
+            goto send_command;
         case CLUSTER_ERR_ASK:
             node = getNodeFromRedirectReply(cc, c, reply, NULL);
             if (node == NULL) {
@@ -1985,16 +2003,7 @@ ask_retry:
                 goto error;
             }
 
-            reply = valkeyCommand(c, VALKEY_COMMAND_ASKING);
-            if (reply == NULL) {
-                valkeyClusterSetError(cc, c->err, c->errstr);
-                goto error;
-            }
-
-            valkeyFreeReplyObject(reply);
-            reply = NULL;
-
-            goto ask_retry;
+            goto send_command;
         case CLUSTER_ERR_TRYAGAIN:
         case CLUSTER_ERR_CLUSTERDOWN:
             valkeyFreeReplyObject(reply);
@@ -2017,9 +2026,8 @@ error:
 
 done:
     if (c_updating_route) {
-        /* Deferred CLUSTER SLOTS or CLUSTER NODES in progress. Wait for the
-         * reply and handle it. */
-        if (clusterUpdateRouteHandleReply(cc, c_updating_route) != VALKEY_OK) {
+        if (clusterUpdateRouteHandleReply(cc, c_updating_route, slotmap_reply) !=
+            VALKEY_OK) {
             /* Clear error and update synchronously using another node. */
             valkeyClusterClearError(cc);
             if (valkeyClusterUpdateSlotmap(cc) != VALKEY_OK) {
@@ -2178,7 +2186,7 @@ void *valkeyClustervCommandToNode(valkeyClusterContext *cc,
 
     if (updating_slotmap) {
         /* Handle reply from pipelined CLUSTER SLOTS or CLUSTER NODES. */
-        if (clusterUpdateRouteHandleReply(cc, c) != VALKEY_OK) {
+        if (clusterUpdateRouteHandleReply(cc, c, NULL) != VALKEY_OK) {
             /* Ignore error. Update will be triggered on the next command. */
             valkeyClusterClearError(cc);
         }

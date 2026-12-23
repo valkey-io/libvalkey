@@ -267,6 +267,10 @@ void test_alloc_failure_handling(void) {
          * in the testcase when we run commands that results in redirects. */
         prepare_allocation_test(cc, 1000);
 
+        /* Keep the original slotmap in a second client for the return migration. */
+        valkeyClusterContext *stale = valkeyClusterConnectWithOptions(&options);
+        assert(stale && !stale->err);
+
         /* Get the source information for the migration. */
         unsigned int slot = valkeyClusterGetSlotByKey((char *)"foo", 3);
         valkeyClusterNode *srcNode = valkeyClusterGetNodeByKey(cc, (char *)"foo", 3);
@@ -376,6 +380,14 @@ void test_alloc_failure_handling(void) {
             cc, dstNode, "MIGRATE 127.0.0.1 %d foo 0 5000", srcPort);
         CHECK_REPLY_OK(cc, reply);
         valkeyFreeReplyObject(reply);
+
+        /* MOVED to dstNode, then ASK back to srcNode. Only ASKING returns
+         * OK here, since foo already exists. */
+        reply = valkeyClusterCommand(stale, "SET foo two NX");
+        CHECK_REPLY_NIL(stale, reply);
+        valkeyFreeReplyObject(reply);
+        valkeyClusterFree(stale);
+
         reply = valkeyClusterCommandToNode(
             cc, dstNode, "CLUSTER SETSLOT %d NODE %s", slot, replySrcId->str);
         CHECK_REPLY_OK(cc, reply);
