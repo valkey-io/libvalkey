@@ -514,7 +514,7 @@ static void test_options_attach_fn(struct config cfg) {
     valkeyReply *reply = valkeyCommand(c, "PING");
     test_cond(c->err == 0 && c->fd != VALKEY_INVALID_FD && reply != NULL &&
               reply->type == VALKEY_REPLY_STATUS && strcmp(reply->str, "PONG") == 0);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     valkeyFree(c);
 
     test("A failed async connect skips attach_fn and keeps its error: ");
@@ -652,7 +652,7 @@ static void test_reply_reader(void) {
     ret = valkeyReaderGetReply(reader, &reply);
     test_cond(ret == VALKEY_ERR &&
               strcasecmp(reader->errstr, "Max nesting depth exceeded") == 0);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     valkeyReaderFree(reader);
 
     test("Can disable the maximum nesting depth: ");
@@ -875,7 +875,7 @@ static void test_reply_reader(void) {
               ((valkeyReply *)reply)->type == VALKEY_REPLY_DOUBLE &&
               ((valkeyReply *)reply)->dval == 0 && signbit(((valkeyReply *)reply)->dval) &&
               strcmp(((valkeyReply *)reply)->str, "-1e-400") == 0);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     valkeyReaderFree(reader);
 
     test("Set error on a RESP3 double that overflows: ");
@@ -884,7 +884,7 @@ static void test_reply_reader(void) {
     ret = valkeyReaderGetReply(reader, &reply);
     test_cond(ret == VALKEY_ERR &&
               strcasecmp(reader->errstr, "Bad double value") == 0);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     valkeyReaderFree(reader);
 
     test("Correctly parses RESP3 double INFINITY: ");
@@ -1375,7 +1375,7 @@ static void test_connect_error_queue(int blocking) {
               strcmp(reply->str, "PONG") == 0);
 
 cleanup:
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     close(epoll_fd);
     close(peer_fd);
     close(listener_fd);

@@ -801,7 +801,7 @@ void test_parse_cluster_slots_with_invalid_slot_range(void) {
     valkeyReply *reply = create_cluster_slots_reply(
         "[[0, 16384, ['127.0.0.1', 30001, 'nodeid']]]");
     nodes = parse_cluster_slots(cc, c, reply);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(nodes == NULL);
     assert(cc->err == VALKEY_ERR_OTHER);
 
@@ -809,7 +809,7 @@ void test_parse_cluster_slots_with_invalid_slot_range(void) {
     reply = create_cluster_slots_reply(
         "[[100, 50, ['127.0.0.1', 30001, 'nodeid']]]");
     nodes = parse_cluster_slots(cc, c, reply);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(nodes == NULL);
     assert(cc->err == VALKEY_ERR_OTHER);
 
@@ -883,7 +883,7 @@ void test_get_node_from_redirect_reply(void) {
     int slot = -1;
     valkeyReply *reply = create_reply("-MOVED 12182 127.0.0.1:7404\r\n", 29);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node != NULL);
     assert(slot == 12182);
     assert(strcmp(node->addr, "127.0.0.1:7404") == 0);
@@ -895,7 +895,7 @@ void test_get_node_from_redirect_reply(void) {
     slot = -1;
     reply = create_reply("-MOVED 866 example.com:6379\r\n", 29);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node != NULL);
     assert(slot == 866);
     assert(strcmp(node->addr, "example.com:6379") == 0);
@@ -907,7 +907,7 @@ void test_get_node_from_redirect_reply(void) {
     slot = -1;
     reply = create_reply("-MOVED 1000 2001:db8::1:6379\r\n", 30);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node != NULL);
     assert(slot == 1000);
     assert(strcmp(node->addr, "2001:db8::1:6379") == 0);
@@ -932,7 +932,7 @@ void test_get_node_from_redirect_reply_empty_endpoint(void) {
     int slot = -1;
     valkeyReply *reply = create_reply("-MOVED 9718 :7403\r\n", 19);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node != NULL);
     assert(slot == 9718);
     assert(strcmp(node->addr, "127.0.0.99:7403") == 0);
@@ -954,7 +954,7 @@ void test_get_node_from_redirect_reply_invalid(void) {
     int slot = -1;
     valkeyReply *reply = create_reply("-MOVED 12182\r\n", 14);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node == NULL);
     assert(slot == -1);
     assert(cc->err == VALKEY_ERR_OTHER);
@@ -964,7 +964,7 @@ void test_get_node_from_redirect_reply_invalid(void) {
     slot = -1;
     reply = create_reply("-MOVED 12182 127.0.0.1\r\n", 24);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node == NULL);
     assert(slot == -1);
     assert(cc->err == VALKEY_ERR_OTHER);
@@ -974,7 +974,7 @@ void test_get_node_from_redirect_reply_invalid(void) {
     slot = -1;
     reply = create_reply("-MOVED 12182 127.0.0.1:70000\r\n", 30);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node == NULL);
     assert(slot == -1);
     assert(cc->err == VALKEY_ERR_OTHER);
@@ -984,7 +984,7 @@ void test_get_node_from_redirect_reply_invalid(void) {
     slot = -1;
     reply = create_reply("-MOVED 12182 127.0.0.1:\r\n", 25);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node == NULL);
     assert(slot == -1);
     assert(cc->err == VALKEY_ERR_OTHER);
@@ -994,7 +994,7 @@ void test_get_node_from_redirect_reply_invalid(void) {
     slot = -1;
     reply = create_reply("-MOVED x 127.0.0.1:7404\r\n", 25);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node == NULL);
     assert(slot == -1);
     assert(cc->err == VALKEY_ERR_OTHER);
@@ -1005,7 +1005,7 @@ void test_get_node_from_redirect_reply_invalid(void) {
     slot = -1;
     reply = create_reply("-MOVED 16384 127.0.0.1:7404\r\n", 29);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node == NULL);
     assert(slot == -1);
     assert(cc->err == VALKEY_ERR_OTHER);
@@ -1015,7 +1015,7 @@ void test_get_node_from_redirect_reply_invalid(void) {
     slot = -1;
     reply = create_reply("-MOVED -5 127.0.0.1:7404\r\n", 26);
     node = getNodeFromRedirectReply(cc, c, reply, &slot);
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
     assert(node == NULL);
     assert(slot == -1);
     assert(cc->err == VALKEY_ERR_OTHER);

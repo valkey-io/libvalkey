@@ -119,7 +119,7 @@ void valkeyFreeReplyObject(void *reply) {
 /* Attach a child to its parent aggregate, growing the parent's element vector
  * on demand. While an aggregate is being parsed, parent->elements holds the
  * allocated capacity (not the declared count) and unused slots are zeroed, so
- * freeReplyObject() can safely walk a partially built reply. The capacity is
+ * valkeyFreeReplyObject() can safely walk a partially built reply. The capacity is
  * doubled until the declared count is reached, so a complete aggregate always
  * has elements == declared count and no excess capacity. */
 static int attachReplyObject(const valkeyReadTask *task, valkeyReply *r) {
@@ -234,7 +234,7 @@ static void *createArrayObject(const valkeyReadTask *task, size_t elements) {
     r->elements = capacity;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
@@ -250,7 +250,7 @@ static void *createIntegerObject(const valkeyReadTask *task, long long value) {
     r->integer = value;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
@@ -283,7 +283,7 @@ static void *createDoubleObject(const valkeyReadTask *task, double value, char *
     r->len = len;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
@@ -297,7 +297,7 @@ static void *createNilObject(const valkeyReadTask *task) {
         return NULL;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
@@ -313,7 +313,7 @@ static void *createBoolObject(const valkeyReadTask *task, int bval) {
     r->integer = bval != 0;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
