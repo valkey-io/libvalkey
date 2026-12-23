@@ -67,7 +67,7 @@ static valkeyReplyObjectFunctions defaultFunctions = {
     createDoubleObject,
     createNilObject,
     createBoolObject,
-    freeReplyObject};
+    valkeyFreeReplyObject};
 
 /* Create a reply object */
 static valkeyReply *createReplyObject(int type) {
@@ -81,7 +81,7 @@ static valkeyReply *createReplyObject(int type) {
 }
 
 /* Free a reply object */
-void freeReplyObject(void *reply) {
+void valkeyFreeReplyObject(void *reply) {
     valkeyReply *r = reply;
     size_t j;
 
@@ -100,7 +100,7 @@ void freeReplyObject(void *reply) {
     case VALKEY_REPLY_PUSH:
         if (r->element != NULL) {
             for (j = 0; j < r->elements; j++)
-                freeReplyObject(r->element[j]);
+                valkeyFreeReplyObject(r->element[j]);
             vk_free(r->element);
         }
         break;
@@ -119,7 +119,7 @@ void freeReplyObject(void *reply) {
 /* Attach a child to its parent aggregate, growing the parent's element vector
  * on demand. While an aggregate is being parsed, parent->elements holds the
  * allocated capacity (not the declared count) and unused slots are zeroed, so
- * freeReplyObject() can safely walk a partially built reply. The capacity is
+ * valkeyFreeReplyObject() can safely walk a partially built reply. The capacity is
  * doubled until the declared count is reached, so a complete aggregate always
  * has elements == declared count and no excess capacity. */
 static int attachReplyObject(const valkeyReadTask *task, valkeyReply *r) {
@@ -203,7 +203,7 @@ static void *createStringObject(const valkeyReadTask *task, char *str, size_t le
     return r;
 
 oom:
-    freeReplyObject(r);
+    valkeyFreeReplyObject(r);
     return NULL;
 }
 
@@ -226,7 +226,7 @@ static void *createArrayObject(const valkeyReadTask *task, size_t elements) {
     if (capacity > 0) {
         r->element = vk_calloc(capacity, sizeof(valkeyReply *));
         if (r->element == NULL) {
-            freeReplyObject(r);
+            valkeyFreeReplyObject(r);
             return NULL;
         }
     }
@@ -234,7 +234,7 @@ static void *createArrayObject(const valkeyReadTask *task, size_t elements) {
     r->elements = capacity;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
@@ -250,7 +250,7 @@ static void *createIntegerObject(const valkeyReadTask *task, long long value) {
     r->integer = value;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
@@ -269,7 +269,7 @@ static void *createDoubleObject(const valkeyReadTask *task, double value, char *
     r->dval = value;
     r->str = vk_malloc(len + 1);
     if (r->str == NULL) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
 
@@ -283,7 +283,7 @@ static void *createDoubleObject(const valkeyReadTask *task, double value, char *
     r->len = len;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
@@ -297,7 +297,7 @@ static void *createNilObject(const valkeyReadTask *task) {
         return NULL;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
@@ -313,7 +313,7 @@ static void *createBoolObject(const valkeyReadTask *task, int bval) {
     r->integer = bval != 0;
 
     if (attachReplyObject(task, r) != VALKEY_OK) {
-        freeReplyObject(r);
+        valkeyFreeReplyObject(r);
         return NULL;
     }
     return r;
@@ -751,7 +751,7 @@ valkeyReader *valkeyReaderCreate(void) {
 
 static void valkeyPushAutoFree(void *privdata, void *reply) {
     (void)privdata;
-    freeReplyObject(reply);
+    valkeyFreeReplyObject(reply);
 }
 
 static valkeyContext *valkeyContextInit(void) {
@@ -902,7 +902,7 @@ valkeyContext *valkeyConnectWithOptionsInternal(const valkeyOptions *options,
         c->flags |= VALKEY_MPTCP;
     }
 
-    /* Set any user supplied RESP3 PUSH handler or use freeReplyObject
+    /* Set any user supplied RESP3 PUSH handler or use valkeyFreeReplyObject
      * as a default unless specifically flagged that we don't want one. */
     if (options->push_cb != NULL)
         valkeySetPushCallback(c, options->push_cb);
@@ -1189,7 +1189,7 @@ int valkeyGetReply(valkeyContext *c, void **reply) {
     if (reply != NULL) {
         *reply = aux;
     } else {
-        freeReplyObject(aux);
+        valkeyFreeReplyObject(aux);
     }
 
     return VALKEY_OK;

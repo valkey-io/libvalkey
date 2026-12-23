@@ -9,6 +9,7 @@ Libvalkey is the official C client for the [Valkey](https://valkey.io) database.
 - [Building](#building)
   - [Building with make](#building-with-make)
   - [Building with CMake](#building-with-cmake)
+- [Deprecated names](#deprecated-names)
 - [Contributing](#contributing)
 - Using the library
   - [Standalone mode](docs/standalone.md)
@@ -64,6 +65,10 @@ mkdir build && cd build
 cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_TLS=1 -DENABLE_RDMA=1 -DENABLE_CARES=1 ..
 sudo make install
 ```
+
+## Deprecated names
+
+Define `VALKEY_NO_DEPRECATED` when compiling code that includes libvalkey headers to disable deprecated names (e.g. `freeReplyObject`), e.g. `cc -DVALKEY_NO_DEPRECATED ...`.
 
 ## Contributing
 
