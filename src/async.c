@@ -911,6 +911,10 @@ static void valkeyAsyncCommandTimeoutCallback(void *privdata) {
         valkeyAsyncCopyError(ac);
     }
 
+    /* Make sure that the callbacks below cannot queue new commands, or this
+     * loop might never end. */
+    c->flags |= VALKEY_DISCONNECTING;
+
     while (valkeyShiftCallback(&ac->replies, &cb) == VALKEY_OK) {
         valkeyRunCallback(ac, &cb, NULL);
     }
