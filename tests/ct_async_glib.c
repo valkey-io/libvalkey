@@ -38,7 +38,8 @@ int main(int argc, char **argv) {
     UNUSED(argc);
     UNUSED(argv);
 
-    GMainContext *context = NULL;
+    /* A context of its own, so freeing it shows sources the adapter leaks. */
+    GMainContext *context = g_main_context_new();
     mainloop = g_main_loop_new(context, FALSE);
 
     valkeyClusterOptions options = {0};
@@ -62,5 +63,7 @@ int main(int argc, char **argv) {
     g_main_loop_run(mainloop);
 
     valkeyClusterAsyncFree(acc);
+    g_main_loop_unref(mainloop);
+    g_main_context_unref(context);
     return 0;
 }
