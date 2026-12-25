@@ -124,6 +124,10 @@ add_executable(ct_commands ct_commands.c test_utils.c)
 target_link_libraries(ct_commands valkey ${TLS_LIBRARY})
 add_test(NAME ct_commands COMMAND "$<TARGET_FILE:ct_commands>")
 
+add_executable(ct_async_poll ct_async_poll.c test_utils.c)
+target_link_libraries(ct_async_poll valkey ${TLS_LIBRARY})
+add_test(NAME ct_async_poll COMMAND "$<TARGET_FILE:ct_async_poll>")
+
 if (LIBEVENT_LIBRARY)
   add_executable(ct_async ct_async.c)
   target_link_libraries(ct_async valkey ${TLS_LIBRARY} ${LIBEVENT_LIBRARY})
