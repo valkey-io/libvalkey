@@ -71,7 +71,8 @@ static void valkeyLibhvSetTimeout(void *privdata, struct timeval tv) {
     hloop_t *loop;
 
     events = (valkeyLibhvEvents *)privdata;
-    millis = tv.tv_sec * 1000 + tv.tv_usec / 1000;
+    /* Round up, so a remainder below 1 ms still fires instead of cancelling. */
+    millis = tv.tv_sec * 1000 + (tv.tv_usec + 999) / 1000;
 
     if (millis == 0) {
         /* Libhv disallows zero'd timers so treat this as a delete or NO OP */
