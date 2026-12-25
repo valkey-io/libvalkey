@@ -252,7 +252,7 @@ valkeyClusterAsyncContext *acc = valkeyClusterAsyncConnectWithOptions(&options);
 Since an initial slot map update is performed asynchronously any command sent directly after `valkeyClusterAsyncConnectWithOptions` may fail
 because the initial slot map has not yet been retrieved and the client doesn't know which cluster node to send the command to.
 You may use the [`eventCallback`](#events-per-cluster-context-1) to be notified when the slot map is updated and the client is ready to accept commands.
-A crude example of using the `eventCallback` can be found in [this test case](../tests/ct_async.c).
+A crude example of using the `eventCallback` can be found in [this test case](../tests/ct_adapters.c).
 
 Another option is to enable blocking initial slot map updates using the option `VALKEY_OPT_BLOCKING_INITIAL_UPDATE`.
 When enabled `valkeyClusterAsyncConnectWithOptions` will initially connect to the cluster in a blocking fashion and wait for the slot map before returning.

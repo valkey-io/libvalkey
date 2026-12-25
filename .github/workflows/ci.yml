@@ -52,7 +52,7 @@ jobs:
     - name: Install dependencies
       uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
       with:
-        packages: libevent-dev libuv1-dev libev-dev libglib2.0-dev libsystemd-dev valkey-server
+        packages: libevent-dev libuv1-dev libev-dev libglib2.0-dev libsystemd-dev libivykis-dev valkey-server
         version: 1.0
     - name: Cache libhv
       id: cache-libhv
@@ -257,7 +257,7 @@ jobs:
       - name: Install dependencies
         uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
         with:
-          packages: libc-ares-dev libevent-dev valkey-server
+          packages: libc-ares-dev libevent-dev libuv1-dev libev-dev libglib2.0-dev libsystemd-dev libivykis-dev valkey-server
           version: 1.0
       - name: Build with make
         run: USE_CARES=1 make

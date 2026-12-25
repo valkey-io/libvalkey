@@ -1,4 +1,5 @@
-/* Async cluster API driven by the poll adapter with valkeyClusterPollTick(). */
+/* Internals of valkeyClusterPollTick(). tests/ct_adapters.c covers the poll
+ * adapter like every other adapter. */
 #include "adapters/poll.h"
 #include "cluster.h"
 #include "test_utils.h"
@@ -64,79 +65,6 @@ static void readyCallback(const valkeyClusterContext *cc, int event, void *privd
     UNUSED(privdata);
     if (event == VALKEYCLUSTER_EVENT_READY)
         sendCommands((valkeyClusterAsyncContext *)cc);
-}
-
-/* Commands to keys on every primary complete when only the cluster context
- * is ticked. */
-static void test_set_get(int blocking_initial_update) {
-    replies = 0;
-    valkeyClusterOptions options = {0};
-    options.initial_nodes = CLUSTER_NODE;
-    if (blocking_initial_update)
-        options.options = VALKEY_OPT_BLOCKING_INITIAL_UPDATE;
-    options.event_callback = readyCallback;
-    valkeyClusterOptionsUsePoll(&options);
-
-    valkeyClusterAsyncContext *acc = valkeyClusterAsyncConnectWithOptions(&options);
-    ASSERT_MSG(acc && acc->err == 0, acc ? acc->errstr : "OOM");
-
-    int expired = run(acc);
-    valkeyClusterAsyncFree(acc);
-    ASSERT_MSG(!expired, "Not all replies arrived");
-    assert(replies == NUM_KEYS);
-    printf("cluster SET/GET%s: PASSED\n",
-           blocking_initial_update ? ", blocking initial update" : "");
-}
-
-static int sleep_replies, sleep_got_reply;
-static void sleepCallback(valkeyClusterAsyncContext *acc, void *r, void *privdata) {
-    UNUSED(acc);
-    UNUSED(privdata);
-    sleep_replies++;
-    sleep_got_reply = r != NULL;
-    stop = 1;
-}
-
-/* The command timeout fires through the tick. */
-static void test_command_timeout(void) {
-    struct timeval timeout = {0, 200000};
-    sleep_replies = sleep_got_reply = 0;
-
-    valkeyClusterOptions options = {0};
-    options.initial_nodes = CLUSTER_NODE;
-    options.options = VALKEY_OPT_BLOCKING_INITIAL_UPDATE;
-    options.command_timeout = &timeout;
-    valkeyClusterOptionsUsePoll(&options);
-
-    valkeyClusterAsyncContext *acc = valkeyClusterAsyncConnectWithOptions(&options);
-    ASSERT_MSG(acc && acc->err == 0, acc ? acc->errstr : "OOM");
-    valkeyClusterNode *node = valkeyClusterGetNodeByKey(&acc->cc, (char *)"ct-poll", 7);
-    assert(node);
-    int port = node->port;
-    int status = valkeyClusterAsyncCommandToNode(acc, node, sleepCallback, NULL,
-                                                 "DEBUG SLEEP 1");
-    ASSERT_MSG(status == VALKEY_OK, acc->errstr);
-
-    double start = valkeyPollGetNow();
-    int expired = run(acc);
-    double elapsed = valkeyPollGetNow() - start;
-    valkeyClusterAsyncFree(acc);
-
-    /* Wait until the node is awake before asserting. */
-    struct timeval tv = {3, 0};
-    valkeyContext *c = valkeyConnectWithTimeout("127.0.0.1", port, tv);
-    assert(c && !c->err);
-    valkeySetTimeout(c, tv);
-    valkeyReply *reply = valkeyCommand(c, "PING");
-    assert(reply);
-    valkeyFreeReplyObject(reply);
-    valkeyFree(c);
-
-    ASSERT_MSG(!expired, "DEBUG SLEEP got no callback");
-    assert(sleep_replies == 1);
-    assert(!sleep_got_reply);
-    assert(elapsed < 0.9); /* Before the sleep ended. */
-    printf("cluster command timeout: PASSED\n");
 }
 
 /* Run a command on every primary with blocking connections. */
@@ -284,9 +212,6 @@ static void test_slotmap_update(void) {
 }
 
 int main(void) {
-    test_set_get(0 /* non-blocking initial update */);
-    test_set_get(1 /* blocking initial update */);
-    test_command_timeout();
     test_slotmap_update();
     return 0;
 }

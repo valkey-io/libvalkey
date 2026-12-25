@@ -30,26 +30,29 @@ else()
   set(CLUSTER_SCRIPT "${CMAKE_SOURCE_DIR}/tests/scripts/valkey-cluster")
   set(CLUSTER_VERSION "VALKEY_VERSION=${TEST_WITH_VALKEY_VERSION}")
 endif()
+if(ENABLE_TLS)
+  # A TLS-only server for the TLS case in ct_adapters.c.
+  set(TLS_SERVER PORT=7300 CERT_DIR=${CMAKE_CURRENT_BINARY_DIR} ${CLUSTER_VERSION}
+                 "${CMAKE_SOURCE_DIR}/tests/scripts/tls-server")
+  set(TLS_SERVER_START COMMAND ${TLS_SERVER} start)
+  set(TLS_SERVER_STOP COMMAND ${TLS_SERVER} stop)
+endif()
 add_custom_target(start
   COMMAND PORT=7000 ${CLUSTER_VERSION} ${CLUSTER_SCRIPT} start
   COMMAND PORT=7100 ${CLUSTER_VERSION} ADDITIONAL_OPTIONS='--requirepass secretword --masterauth secretword' ADDITIONAL_CLI_OPTIONS='-a secretword' ${CLUSTER_SCRIPT} start
   COMMAND ${NO_IPV6} PORT=7200 ${CLUSTER_VERSION} CLUSTER_HOST=::1 ADDITIONAL_OPTIONS='--bind ::1' ADDITIONAL_CLI_OPTIONS='-h ::1' ${CLUSTER_SCRIPT} start
+  ${TLS_SERVER_START}
 )
 add_custom_target(stop
   COMMAND PORT=7000 ${CLUSTER_SCRIPT} stop
   COMMAND PORT=7100 ${CLUSTER_SCRIPT} stop
   COMMAND ${NO_IPV6} PORT=7200 ${CLUSTER_SCRIPT} stop
+  ${TLS_SERVER_STOP}
 )
-
-# Find dependencies
-find_package(PkgConfig QUIET)
-if(PkgConfig_FOUND)
-  pkg_check_modules(GLIB_LIBRARY IMPORTED_TARGET glib-2.0)
+if(ENABLE_TLS)
+  add_dependencies(start generate_tls_configs)
 endif()
-find_library(LIBUV_LIBRARY uv HINTS /usr/lib/x86_64-linux-gnu)
-find_path(LIBUV_INCLUDE_DIR uv.h)
-find_library(LIBEV_LIBRARY ev HINTS /usr/lib/x86_64-linux-gnu)
-find_path(LIBEV_INCLUDE_DIR ev.h)
+
 find_library(LIBEVENT_LIBRARY event HINTS /usr/lib/x86_64-linux-gnu)
 find_path(LIBEVENT_INCLUDE_DIR event2/event.h)
 if(LIBEVENT_INCLUDE_DIR)
@@ -62,6 +65,21 @@ else()
   # CMake defines NDEBUG in Release and RelWithDebInfo.
   add_compile_options("-UNDEBUG")
 endif()
+
+# Build tests/ct_adapters.c with tests/adapters/loop_<name>.h: ct_adapter_<name>.
+# Extra arguments are libraries to link.
+function(add_ct_adapter_test name)
+  add_executable(ct_adapter_${name} ct_adapters.c test_utils.c)
+  target_compile_definitions(ct_adapter_${name} PRIVATE
+                             TEST_LOOP_HEADER="adapters/loop_${name}.h")
+  if(ENABLE_TLS)
+    # The certificates are created by the start target.
+    target_compile_definitions(ct_adapter_${name} PRIVATE VALKEY_TEST_TLS
+                               TLS_CA_CERT="${CMAKE_CURRENT_BINARY_DIR}/ca.crt")
+  endif()
+  target_link_libraries(ct_adapter_${name} valkey ${TLS_LIBRARY} ${ARGN})
+  add_test(NAME ct_adapter_${name} COMMAND "$<TARGET_FILE:ct_adapter_${name}>")
+endfunction()
 
 # Add the non-cluster test binary.
 # Some tests are unit tests which require us to include private headers.
@@ -127,11 +145,10 @@ add_test(NAME ct_commands COMMAND "$<TARGET_FILE:ct_commands>")
 add_executable(ct_async_poll ct_async_poll.c test_utils.c)
 target_link_libraries(ct_async_poll valkey ${TLS_LIBRARY})
 add_test(NAME ct_async_poll COMMAND "$<TARGET_FILE:ct_async_poll>")
+add_ct_adapter_test(poll)
 
 if (LIBEVENT_LIBRARY)
-  add_executable(ct_async ct_async.c)
-  target_link_libraries(ct_async valkey ${TLS_LIBRARY} ${LIBEVENT_LIBRARY})
-  add_test(NAME ct_async COMMAND "$<TARGET_FILE:ct_async>")
+  add_ct_adapter_test(libevent ${LIBEVENT_LIBRARY})
 
   add_executable(ct_connection ct_connection.c test_utils.c)
   target_link_libraries(ct_connection valkey ${TLS_LIBRARY} ${LIBEVENT_LIBRARY})
@@ -283,62 +300,70 @@ if (LIBEVENT_LIBRARY)
            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/tests/scripts/")
 endif()
 
+find_library(LIBUV_LIBRARY uv HINTS /usr/lib/x86_64-linux-gnu)
+find_path(LIBUV_INCLUDE_DIR uv.h)
 if(LIBUV_LIBRARY AND LIBUV_INCLUDE_DIR)
-  add_executable(ct_async_libuv ct_async_libuv.c)
-  target_include_directories(ct_async_libuv SYSTEM PRIVATE ${LIBUV_INCLUDE_DIR})
-  target_link_libraries(ct_async_libuv valkey ${TLS_LIBRARY} ${LIBUV_LIBRARY})
-  add_test(NAME ct_async_libuv COMMAND "$<TARGET_FILE:ct_async_libuv>")
+  add_ct_adapter_test(libuv ${LIBUV_LIBRARY})
+  target_include_directories(ct_adapter_libuv SYSTEM PRIVATE ${LIBUV_INCLUDE_DIR})
 else()
-  add_test(NAME ct_async_libuv COMMAND "")
-  set_tests_properties(ct_async_libuv PROPERTIES DISABLED True)
+  add_test(NAME ct_adapter_libuv COMMAND "")
+  set_tests_properties(ct_adapter_libuv PROPERTIES DISABLED True)
 endif()
 
+find_library(LIBEV_LIBRARY ev HINTS /usr/lib/x86_64-linux-gnu)
+find_path(LIBEV_INCLUDE_DIR ev.h)
 if(LIBEV_LIBRARY AND LIBEV_INCLUDE_DIR)
-  add_executable(ct_async_libev ct_async_libev.c)
-  target_include_directories(ct_async_libev PRIVATE ${LIBEV_INCLUDE_DIR})
-  target_link_libraries(ct_async_libev valkey ${TLS_LIBRARY} ${LIBEV_LIBRARY})
-  add_test(NAME ct_async_libev COMMAND "$<TARGET_FILE:ct_async_libev>")
+  add_ct_adapter_test(libev ${LIBEV_LIBRARY})
+  target_include_directories(ct_adapter_libev SYSTEM PRIVATE ${LIBEV_INCLUDE_DIR})
 else()
-  add_test(NAME ct_async_libev COMMAND "")
-  set_tests_properties(ct_async_libev PROPERTIES DISABLED True)
+  add_test(NAME ct_adapter_libev COMMAND "")
+  set_tests_properties(ct_adapter_libev PROPERTIES DISABLED True)
 endif()
 
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+  pkg_check_modules(GLIB_LIBRARY IMPORTED_TARGET glib-2.0)
+endif()
 if(GLIB_LIBRARY_FOUND)
-  add_executable(ct_async_glib ct_async_glib.c)
+  add_ct_adapter_test(glib PkgConfig::GLIB_LIBRARY)
   # From clang-22 and https://github.com/llvm/llvm-project/pull/162662 the
   # use of `__COUNTER__` in glib-2.0 causes warnings, e.g. in glib/gmacros.h:1243.
   # Disabling the c2y-extensions warning until corrected in GLib.
   if(CMAKE_C_COMPILER_ID MATCHES "Clang" AND
      CMAKE_C_COMPILER_VERSION VERSION_GREATER_EQUAL 22)
-    target_compile_options(ct_async_glib PRIVATE -Wno-c2y-extensions)
+    target_compile_options(ct_adapter_glib PRIVATE -Wno-c2y-extensions)
   endif()
-  target_link_libraries(ct_async_glib valkey ${TLS_LIBRARY} PkgConfig::GLIB_LIBRARY)
-  add_test(NAME ct_async_glib COMMAND "$<TARGET_FILE:ct_async_glib>")
 else()
-  add_test(NAME ct_async_glib COMMAND "")
-  set_tests_properties(ct_async_glib PROPERTIES DISABLED True)
+  add_test(NAME ct_adapter_glib COMMAND "")
+  set_tests_properties(ct_adapter_glib PROPERTIES DISABLED True)
 endif()
 
 find_path(LIBSDEVENT_INCLUDE_DIR systemd/sd-event.h)
 find_library(LIBSDEVENT_LIBRARY systemd)
 if(LIBSDEVENT_INCLUDE_DIR AND LIBSDEVENT_LIBRARY)
-  add_executable(ct_async_libsdevent ct_async_libsdevent.c)
-  target_include_directories(ct_async_libsdevent PRIVATE ${LIBSDEVENT_INCLUDE_DIR})
-  target_link_libraries(ct_async_libsdevent valkey ${TLS_LIBRARY} ${LIBSDEVENT_LIBRARY})
-  add_test(NAME ct_async_libsdevent COMMAND "$<TARGET_FILE:ct_async_libsdevent>")
+  add_ct_adapter_test(libsdevent ${LIBSDEVENT_LIBRARY})
+  target_include_directories(ct_adapter_libsdevent SYSTEM PRIVATE ${LIBSDEVENT_INCLUDE_DIR})
 else()
-  add_test(NAME ct_async_libsdevent COMMAND "")
-  set_tests_properties(ct_async_libsdevent PROPERTIES DISABLED True)
+  add_test(NAME ct_adapter_libsdevent COMMAND "")
+  set_tests_properties(ct_adapter_libsdevent PROPERTIES DISABLED True)
+endif()
+
+find_path(IVYKIS_INCLUDE_DIR iv.h)
+find_library(IVYKIS_LIBRARY ivykis)
+if(IVYKIS_INCLUDE_DIR AND IVYKIS_LIBRARY)
+  add_ct_adapter_test(ivykis ${IVYKIS_LIBRARY})
+  target_include_directories(ct_adapter_ivykis SYSTEM PRIVATE ${IVYKIS_INCLUDE_DIR})
+else()
+  add_test(NAME ct_adapter_ivykis COMMAND "")
+  set_tests_properties(ct_adapter_ivykis PROPERTIES DISABLED True)
 endif()
 
 find_path(LIBHV_INCLUDE_DIR hv/hloop.h)
 find_library(LIBHV_LIBRARY hv)
 if(LIBHV_INCLUDE_DIR AND LIBHV_LIBRARY)
-  add_executable(ct_async_libhv ct_async_libhv.c)
-  target_include_directories(ct_async_libhv SYSTEM PRIVATE ${LIBHV_INCLUDE_DIR})
-  target_link_libraries(ct_async_libhv valkey ${TLS_LIBRARY} ${LIBHV_LIBRARY})
-  add_test(NAME ct_async_libhv COMMAND "$<TARGET_FILE:ct_async_libhv>")
+  add_ct_adapter_test(libhv ${LIBHV_LIBRARY})
+  target_include_directories(ct_adapter_libhv SYSTEM PRIVATE ${LIBHV_INCLUDE_DIR})
 else()
-  add_test(NAME ct_async_libhv COMMAND "")
-  set_tests_properties(ct_async_libhv PROPERTIES DISABLED True)
+  add_test(NAME ct_adapter_libhv COMMAND "")
+  set_tests_properties(ct_adapter_libhv PROPERTIES DISABLED True)
 endif()
