@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.7.0...3.10)
+cmake_minimum_required(VERSION 3.24)
 
 macro(getDefinedVersion name)
   set(VERSION_REGEX "^#define LIBVALKEY_${name} (.+)$")
@@ -221,8 +221,7 @@ endif()
 SET(INCLUDE_INSTALL_DIR include)
 include(CMakePackageConfigHelpers)
 # Before 1.0 a minor release may break the ABI, so find_package() only accepts the same minor.
-# SameMinorVersion needs CMake 3.11; older versions fall back to SameMajorVersion.
-if(VERSION_MAJOR EQUAL 0 AND NOT CMAKE_VERSION VERSION_LESS 3.11)
+if(VERSION_MAJOR EQUAL 0)
   set(PACKAGE_COMPATIBILITY SameMinorVersion)
 else()
   set(PACKAGE_COMPATIBILITY SameMajorVersion)
