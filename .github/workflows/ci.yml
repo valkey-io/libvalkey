@@ -33,10 +33,10 @@ jobs:
             cmake-build-type: Release
           # Old compilers
           - compiler: 'clang-14'
-            cmake-version: '3.24'
+            cmake-version: '3.18'
             cmake-build-type: Release
           - compiler: 'gcc-9'
-            cmake-version: '3.24'
+            cmake-version: '3.18'
             cmake-build-type: Release
         # Sanitizers enabled
         compiler: ['clang-22', 'gcc-15']
@@ -264,14 +264,14 @@ jobs:
         run: make stop
 
   cmake-minimum-required:
-    name: CMake 3.24 (min. required)
+    name: CMake 3.18 (min. required)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup CMake
         uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
-          cmakeVersion: '3.24.0'
+          cmakeVersion: '3.18.0'
       - name: Generate makefiles
         run: |
           mkdir build && cd build
