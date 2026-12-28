@@ -2658,6 +2658,59 @@ static void test_clear_command_timeout_in_disconnect_callback(struct config conf
     test_cond(clear_timeout_disconnects == 1);
 }
 
+struct retry_state {
+    int calls;
+    int retry_rc;
+};
+
+static void retry_on_timeout_cb(valkeyAsyncContext *ac, void *reply, void *privdata) {
+    struct retry_state *state = privdata;
+    if (reply != NULL)
+        return;
+    event_base_loopbreak(base);
+    /* Stop retrying after a few attempts, so that a failure doesn't hang. */
+    if (++state->calls < 5)
+        state->retry_rc = valkeyAsyncCommand(ac, retry_on_timeout_cb, state, "PING");
+}
+
+static void test_command_timeout_with_retry_in_callback(struct config config) {
+    test("Command timeout callback can't queue new commands: ");
+
+    /* This test requires DEBUG SLEEP which may not be available. */
+    valkeyContext *c = valkeyConnect(config.tcp.host, config.tcp.port);
+    assert(c != NULL);
+    if (!detect_debug_sleep(c)) {
+        valkeyFree(c);
+        test_skipped();
+        return;
+    }
+    valkeyFree(c);
+
+    base = event_base_new();
+    struct event *timeout = evtimer_new(base, timeout_cb, NULL);
+    struct timeval timeout_tv = {.tv_sec = 10};
+    evtimer_add(timeout, &timeout_tv);
+
+    valkeyOptions options = get_server_tcp_options(config);
+    valkeyAsyncContext *ac = valkeyAsyncConnectWithOptions(&options);
+    assert(ac != NULL && ac->err == 0);
+    valkeyLibeventAttach(ac, base);
+
+    struct timeval command_timeout = {.tv_sec = 1};
+    valkeyAsyncSetTimeout(ac, command_timeout);
+
+    /* DEBUG SLEEP blocks the server for 3s. Our timeout is 1s. */
+    struct retry_state state = {.calls = 0, .retry_rc = VALKEY_OK};
+    valkeyAsyncCommand(ac, NULL, NULL, "DEBUG SLEEP 3");
+    valkeyAsyncCommand(ac, retry_on_timeout_cb, &state, "PING");
+
+    event_base_dispatch(base);
+    event_free(timeout);
+    event_base_free(base);
+
+    test_cond(state.calls == 1 && state.retry_rc == VALKEY_ERR);
+}
+
 struct continuous_write_state {
     valkeyAsyncContext *ac;
     struct event *write_ev;
@@ -3504,6 +3557,7 @@ int main(int argc, char **argv) {
     test_command_timeout_not_fired_on_reply(cfg);
     test_clear_command_timeout_in_disconnect_callback(cfg);
     test_command_timeout_with_continuous_writes(cfg);
+    test_command_timeout_with_retry_in_callback(cfg);
 
     if (enable_cluster_tests) {
         sharded_pubsub_test(cfg);
