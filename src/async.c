@@ -648,10 +648,6 @@ void valkeyProcessCallbacks(valkeyAsyncContext *ac) {
         if (valkeyIsPushReply(reply))
             c->flags |= VALKEY_SUPPORTS_PUSH;
 
-        /* Any data from the server means it's alive. */
-        if (ac->command_timer != NULL)
-            ac->timeout_reply_count++;
-
         /* Send any non-subscribe related PUSH messages to our PUSH handler
          * while allowing subscribe related PUSH messages to pass through.
          * This allows existing code to be backward compatible and work in
@@ -806,6 +802,11 @@ void valkeyAsyncHandleRead(valkeyAsyncContext *ac) {
             return;
     }
 
+    /* Any data from the server means it's alive, also when it is only part of
+     * a reply. Counted before the read since its callbacks may free ac. */
+    if (ac->command_timer != NULL)
+        ac->timeout_reply_count++;
+
     c->funcs->async_read(ac);
 }
 
@@ -898,7 +899,7 @@ static void valkeyAsyncCommandTimeoutCallback(void *privdata) {
         return;
     }
 
-    /* If replies were received since the timer started, the server is
+    /* If data was received since the timer started, the server is
      * alive. Restart the timer rather than timing out. */
     if (ac->timeout_reply_count > 0) {
         ac->timeout_reply_count = 0;

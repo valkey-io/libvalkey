@@ -127,7 +127,7 @@ typedef struct valkeyAsyncContext {
     struct valkeyTimer *connect_timer;
     struct valkeyTimer *command_timer;
 
-    /* Replies received since command timeout timer was started. */
+    /* Reads since command timeout timer was started. */
     int timeout_reply_count;
 } valkeyAsyncContext;
 

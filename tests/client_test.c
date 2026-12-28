@@ -2711,6 +2711,93 @@ static void test_command_timeout_with_retry_in_callback(struct config config) {
     test_cond(state.calls == 1 && state.retry_rc == VALKEY_ERR);
 }
 
+#ifndef _WIN32
+struct slow_reply_state {
+    int fd; /* The server side of the connection. */
+    struct event *send_ev;
+    const char *reply;
+    size_t sent;
+    int result; /* 1 for the expected reply, -1 for any other outcome. */
+};
+
+/* Send the next two bytes of the reply. */
+static void send_slow_reply_cb(evutil_socket_t fd, short event, void *arg) {
+    (void)fd;
+    (void)event;
+    struct slow_reply_state *state = arg;
+    size_t len = strlen(state->reply) - state->sent;
+    if (len > 2)
+        len = 2;
+    assert(send(state->fd, state->reply + state->sent, len, 0) == (ssize_t)len);
+    state->sent += len;
+}
+
+static void slow_reply_cb(valkeyAsyncContext *ac, void *reply, void *privdata) {
+    struct slow_reply_state *state = privdata;
+    valkeyReply *r = reply;
+    if (r != NULL && r->type == VALKEY_REPLY_STRING && strcmp(r->str, "0123456789") == 0)
+        state->result = 1;
+    else
+        state->result = -1;
+    event_del(state->send_ev);
+    if (r != NULL)
+        valkeyAsyncDisconnect(ac);
+    event_base_loopbreak(base);
+}
+#endif
+
+static void test_command_timeout_with_slow_reply(struct config config) {
+    (void)config;
+    test("Command timeout does not fire while a reply is arriving: ");
+#ifndef _WIN32
+    struct sockaddr_in sa = {0};
+    socklen_t salen = sizeof(sa);
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    assert(listener != -1);
+    assert(bind(listener, (struct sockaddr *)&sa, sizeof(sa)) == 0);
+    assert(listen(listener, 1) == 0);
+    assert(getsockname(listener, (struct sockaddr *)&sa, &salen) == 0);
+
+    base = event_base_new();
+    struct event *timeout = evtimer_new(base, timeout_cb, NULL);
+    struct timeval timeout_tv = {.tv_sec = 10};
+    evtimer_add(timeout, &timeout_tv);
+
+    struct timeval command_timeout = {.tv_usec = 300000};
+    valkeyOptions options = {0};
+    VALKEY_OPTIONS_SET_TCP(&options, "127.0.0.1", ntohs(sa.sin_port));
+    options.command_timeout = &command_timeout;
+    options.attach_fn = valkeyLibeventAttachAdapter;
+    options.attach_data = base;
+    valkeyAsyncContext *ac = valkeyAsyncConnectWithOptions(&options);
+    assert(ac != NULL && ac->err == 0);
+
+    /* The kernel completes the connect, so accept() returns at once. */
+    struct slow_reply_state state = {.reply = "$10\r\n0123456789\r\n"};
+    state.fd = accept(listener, NULL, NULL);
+    assert(state.fd != -1);
+    valkeyAsyncCommand(ac, slow_reply_cb, &state, "GET key");
+
+    /* Two bytes every 100 ms, so the reply takes 900 ms to arrive. */
+    state.send_ev = event_new(base, -1, EV_PERSIST, send_slow_reply_cb, &state);
+    struct timeval tick = {.tv_usec = 100000};
+    event_add(state.send_ev, &tick);
+
+    event_base_dispatch(base);
+    event_free(state.send_ev);
+    event_free(timeout);
+    event_base_free(base);
+    close(state.fd);
+    close(listener);
+
+    test_cond(state.result == 1);
+#else
+    test_skipped();
+#endif
+}
+
 struct continuous_write_state {
     valkeyAsyncContext *ac;
     struct event *write_ev;
@@ -3558,6 +3645,7 @@ int main(int argc, char **argv) {
     test_clear_command_timeout_in_disconnect_callback(cfg);
     test_command_timeout_with_continuous_writes(cfg);
     test_command_timeout_with_retry_in_callback(cfg);
+    test_command_timeout_with_slow_reply(cfg);
 
     if (enable_cluster_tests) {
         sharded_pubsub_test(cfg);
