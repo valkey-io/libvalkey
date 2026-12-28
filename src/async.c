@@ -923,14 +923,20 @@ static void valkeyAsyncCommandTimeoutCallback(void *privdata) {
 }
 
 void valkeyAsyncRefreshTimeout(valkeyAsyncContext *ac) {
-    /* Without an adapter that can schedule timers nothing runs them. The timer
-     * is started by the first read or write request after such an adapter is attached. */
+    /* Without an adapter that can schedule timers nothing runs them. The command
+     * timer is started by a read or write request, or valkeyAsyncSetTimeout(),
+     * while a command waits for its reply. */
     if (ac->ev.scheduleTimer == NULL)
         return;
 
     if (ac->c.flags & VALKEY_CONNECTED) {
         struct timeval *tvp = ac->c.command_timeout;
         if (!VALKEY_TIMER_ISSET(tvp))
+            return;
+
+        /* Start the timer with the first pending command, so the time the
+         * connection was idle is not charged to it. */
+        if (ac->replies.head == NULL && ac->sub.replies.head == NULL)
             return;
 
         /* Don't reset the timer if already active, prevents the timeout from
@@ -1357,15 +1363,19 @@ int valkeyAsyncSetTimeout(valkeyAsyncContext *ac, struct timeval tv) {
         }
     }
 
-    if (tv.tv_sec != ac->c.command_timeout->tv_sec ||
-        tv.tv_usec != ac->c.command_timeout->tv_usec) {
+    int changed = tv.tv_sec != ac->c.command_timeout->tv_sec ||
+                  tv.tv_usec != ac->c.command_timeout->tv_usec;
+    if (changed) {
         *ac->c.command_timeout = tv;
-    }
-
-    if (tv.tv_sec == 0 && tv.tv_usec == 0 && ac->command_timer != NULL) {
-        valkeyTimerDel(ac->timer_list, ac->command_timer);
-        ac->command_timer = NULL;
-        ac->timeout_reply_count = 0;
+        /* A running timer restarts from now with the new timeout, or stops for
+         * zero. A pending command gets a timer when the timeout becomes set. */
+        if (ac->command_timer != NULL) {
+            valkeyTimerDel(ac->timer_list, ac->command_timer);
+            ac->command_timer = NULL;
+            ac->timeout_reply_count = 0;
+        }
+        if (ac->c.flags & VALKEY_CONNECTED)
+            valkeyAsyncRefreshTimeout(ac);
     }
 
     return VALKEY_OK;
