@@ -127,11 +127,9 @@ void test_alloc_failure_handling(void) {
             ASSERT_STR_EQ(cc->errstr, "Out of memory");
             valkeyClusterFree(cc);
         }
-        // Skip iteration 100 to 159 since sdscatfmt give leak warnings during OOM.
-
-        /* Discover the number of allocations required for a successful connect.
-         * Without c-ares this is 160, with c-ares it's ~205. */
-        for (int i = 200; i < 1000; ++i) {
+        /* Discover the number of allocations required for a successful connect,
+         * which is around 110. */
+        for (int i = 100; i < 1000; ++i) {
             successfulAllocations = i;
             cc = valkeyClusterConnectWithOptions(&options);
             assert(cc);
@@ -476,11 +474,9 @@ void test_alloc_failure_handling_async(void) {
             ASSERT_STR_EQ(acc->errstr, "Out of memory");
             valkeyClusterAsyncFree(acc);
         }
-        // Skip iteration 100 to 156 since sdscatfmt give leak warnings during OOM.
-
-        /* Discover the number of allocations required for a successful async connect.
-         * Without c-ares this is 157, with c-ares it's ~205. */
-        for (int i = 200; i < 1000; ++i) {
+        /* Discover the number of allocations required for a successful async connect,
+         * which is around 110. */
+        for (int i = 100; i < 1000; ++i) {
             successfulAllocations = i;
             acc = valkeyClusterAsyncConnectWithOptions(&options);
             assert(acc != NULL);

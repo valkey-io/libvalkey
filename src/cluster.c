@@ -224,6 +224,18 @@ static replyErrorType getReplyErrorType(valkeyReply *reply) {
     return CLUSTER_ERR_OTHER;
 }
 
+/* Return a new sds string "<host>:<port>", or NULL when out of memory. */
+static sds createAddress(const char *host, size_t hostlen, int port) {
+    char portstr[16];
+    size_t portlen = (size_t)snprintf(portstr, sizeof(portstr), ":%d", port);
+    sds addr = sdsnewlen(NULL, hostlen + portlen);
+    if (addr == NULL)
+        return NULL;
+    memcpy(addr, host, hostlen);
+    memcpy(addr + hostlen, portstr, portlen);
+    return addr;
+}
+
 /* Create and initiate the cluster node structure */
 static valkeyClusterNode *createValkeyClusterNode(void) {
     /* use calloc to guarantee all fields are zeroed */
@@ -398,11 +410,7 @@ static valkeyClusterNode *node_get_with_slots(valkeyClusterContext *cc,
         node->slots->free = listClusterSlotDestructor;
     }
 
-    node->addr = sdsnew(host);
-    if (node->addr == NULL) {
-        goto oom;
-    }
-    node->addr = sdscatfmt(node->addr, ":%i", port);
+    node->addr = createAddress(host, strlen(host), port);
     if (node->addr == NULL) {
         goto oom;
     }
@@ -418,11 +426,7 @@ static valkeyClusterNode *node_get_with_slots(valkeyClusterContext *cc,
 
 oom:
     valkeyClusterSetError(cc, VALKEY_ERR_OOM, "Out of memory");
-    if (node != NULL) {
-        sdsfree(node->addr);
-        sdsfree(node->host);
-        vk_free(node);
-    }
+    freeValkeyClusterNode(node);
     return NULL;
 }
 
@@ -564,10 +568,7 @@ static dict *parse_cluster_slots(valkeyClusterContext *cc, valkeyContext *c,
 
         /* Find or create the primary node. */
         valkeyClusterNode *primary;
-        sds address = sdsnew(host);
-        if (address == NULL)
-            goto oom;
-        address = sdscatfmt(address, ":%i", port);
+        sds address = createAddress(host, strlen(host), port);
         if (address == NULL)
             goto oom;
 
@@ -817,11 +818,7 @@ static int parse_cluster_nodes_line(valkeyClusterContext *cc, valkeyContext *c, 
             goto oom;
         }
         /* Create a new addr field using correct host:port */
-        node->addr = sdsnew(node->host);
-        if (node->addr == NULL) {
-            goto oom;
-        }
-        node->addr = sdscatfmt(node->addr, ":%i", node->port);
+        node->addr = createAddress(node->host, sdslen(node->host), node->port);
         if (node->addr == NULL) {
             goto oom;
         }
@@ -1796,11 +1793,7 @@ static valkeyClusterNode *getNodeFromRedirectReply(valkeyClusterContext *cc,
             goto oom;
         }
 
-        key = sdsdup(endpoint);
-        if (key == NULL) {
-            goto oom;
-        }
-        key = sdscatfmt(key, ":%i", port);
+        key = createAddress(endpoint, sdslen(endpoint), port);
         if (key == NULL) {
             goto oom;
         }
