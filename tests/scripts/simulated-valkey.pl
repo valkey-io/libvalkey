@@ -73,6 +73,7 @@ while ($_ = shift) {
             "  EXPECT command         Receive expected command from the client.",
             "  SEND response          Send response to the client.",
             "  CLOSE                  Close the connection to the client.",
+            "  RESET                  Close the connection with a TCP reset.",
             "  SLEEP n                Sleep n seconds.",
             "",
             "The command and response in the events above is provided in a subset",
@@ -146,6 +147,13 @@ while (<>) {
         }
         print $connection $data;
         flush $connection;
+    } elsif (/^RESET$/) {
+        # Close the connection with a TCP reset instead of a normal close.
+        setsockopt($connection, SOL_SOCKET, SO_LINGER, pack("ii", 1, 0))
+            or die "setsockopt: $!\n";
+        close $connection;
+        pop @connections;
+        $connection = $connections[-1];
     } elsif (/^CLOSE$/) {
         close $connection;
         pop @connections;
