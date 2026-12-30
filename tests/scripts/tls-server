@@ -1,0 +1,36 @@
+#!/bin/bash
+
+# A standalone server that only accepts TLS, using the certificates in CERT_DIR.
+
+# Settings
+VALKEY_VERSION=${VALKEY_VERSION:-"7.2.5"}
+PORT=${PORT:-7300}
+CERT_DIR=${CERT_DIR:?"CERT_DIR must name the directory with ca.crt, valkey.crt and valkey.key"}
+
+if [ -n "${REDIS_VERSION}" ]; then
+    IMAGE="redis:${REDIS_VERSION}"
+    SERVER=redis-server
+else
+    IMAGE="valkey/valkey:${VALKEY_VERSION}"
+    SERVER=valkey-server
+fi
+
+if [ "$1" == "start" ]; then
+    echo "Starting ${IMAGE} with TLS on port $PORT..."
+    # Run as the current user, who can read the private key.
+    docker run --name valkey-tls-${PORT} --net=host -d --user "$(id -u):$(id -g)" \
+           -v "${CERT_DIR}:/tls:ro" ${IMAGE} ${SERVER} --port 0 --tls-port ${PORT} \
+           --tls-cert-file /tls/valkey.crt --tls-key-file /tls/valkey.key \
+           --tls-ca-cert-file /tls/ca.crt --tls-auth-clients no --save ''
+    exit 0
+fi
+
+if [ "$1" == "stop" ]; then
+    echo "Stopping TLS server on port $PORT..."
+    docker rm -f valkey-tls-${PORT} &> /dev/null
+    exit 0
+fi
+
+echo "Usage: $0 [start|stop]"
+echo "start       -- Start a TLS-only server."
+echo "stop        -- Stop the TLS-only server."

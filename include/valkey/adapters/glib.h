@@ -19,7 +19,8 @@ valkey_source_add_read(gpointer data) {
     ValkeySource *source = (ValkeySource *)data;
     g_return_if_fail(source);
     source->poll_fd.events |= G_IO_IN;
-    g_main_context_wakeup(g_source_get_context((GSource *)data));
+    if (!g_source_is_destroyed((GSource *)data))
+        g_main_context_wakeup(g_source_get_context((GSource *)data));
 }
 
 static void
@@ -27,7 +28,8 @@ valkey_source_del_read(gpointer data) {
     ValkeySource *source = (ValkeySource *)data;
     g_return_if_fail(source);
     source->poll_fd.events &= ~G_IO_IN;
-    g_main_context_wakeup(g_source_get_context((GSource *)data));
+    if (!g_source_is_destroyed((GSource *)data))
+        g_main_context_wakeup(g_source_get_context((GSource *)data));
 }
 
 static void
@@ -35,7 +37,8 @@ valkey_source_add_write(gpointer data) {
     ValkeySource *source = (ValkeySource *)data;
     g_return_if_fail(source);
     source->poll_fd.events |= G_IO_OUT;
-    g_main_context_wakeup(g_source_get_context((GSource *)data));
+    if (!g_source_is_destroyed((GSource *)data))
+        g_main_context_wakeup(g_source_get_context((GSource *)data));
 }
 
 static void
@@ -43,7 +46,8 @@ valkey_source_del_write(gpointer data) {
     ValkeySource *source = (ValkeySource *)data;
     g_return_if_fail(source);
     source->poll_fd.events &= ~G_IO_OUT;
-    g_main_context_wakeup(g_source_get_context((GSource *)data));
+    if (!g_source_is_destroyed((GSource *)data))
+        g_main_context_wakeup(g_source_get_context((GSource *)data));
 }
 
 static void
@@ -54,14 +58,13 @@ valkey_source_cleanup(gpointer data) {
 
     valkey_source_del_read(source);
     valkey_source_del_write(source);
-    /*
-     * It is not our responsibility to remove ourself from the
-     * current main loop. However, we will remove the GPollFD.
-     */
-    if (source->poll_fd.fd >= 0) {
+    /* g_source_remove_poll() rejects a destroyed source, e.g. one whose main
+     * context was freed. */
+    if (source->poll_fd.fd >= 0 && !g_source_is_destroyed((GSource *)data))
         g_source_remove_poll((GSource *)data, &source->poll_fd);
-        source->poll_fd.fd = -1;
-    }
+    source->poll_fd.fd = -1;
+    g_source_destroy((GSource *)source);
+    g_source_unref((GSource *)source); /* The reference ac held. */
 }
 
 static gboolean
@@ -89,7 +92,8 @@ valkey_source_dispatch(GSource *source,
         valkey->poll_fd.revents &= ~G_IO_OUT;
     }
 
-    if ((valkey->poll_fd.revents & G_IO_IN)) {
+    /* A failed write or connect can free ac, which destroys this source. */
+    if ((valkey->poll_fd.revents & G_IO_IN) && !g_source_is_destroyed(source)) {
         valkeyAsyncHandleRead(valkey->ac);
         valkey->poll_fd.revents &= ~G_IO_IN;
     }
@@ -111,6 +115,9 @@ valkey_source_finalize(GSource *source) {
     }
 }
 
+/* Create a source for ac. The caller owns the returned reference and attaches
+ * the source to a main context. ac holds a reference of its own until it is
+ * freed, which also destroys the source. */
 static GSource *
 valkey_source_new(valkeyAsyncContext *ac) {
     static GSourceFuncs source_funcs = {
@@ -139,17 +146,19 @@ valkey_source_new(valkeyAsyncContext *ac) {
     ac->ev.addWrite = valkey_source_add_write;
     ac->ev.delWrite = valkey_source_del_write;
     ac->ev.cleanup = valkey_source_cleanup;
-    ac->ev.data = source;
+    ac->ev.data = g_source_ref((GSource *)source);
 
     return (GSource *)source;
 }
 
 /* Internal adapter function with correct function signature. */
 static int valkeyGlibAttachAdapter(valkeyAsyncContext *ac, void *context) {
-    if (g_source_attach(valkey_source_new(ac), (GMainContext *)context) > 0) {
-        return VALKEY_OK;
-    }
-    return VALKEY_ERR;
+    GSource *source = valkey_source_new(ac);
+    if (source == NULL)
+        return VALKEY_ERR;
+    guint id = g_source_attach(source, (GMainContext *)context);
+    g_source_unref(source); /* ac holds its own, and so does the main context if attached. */
+    return id > 0 ? VALKEY_OK : VALKEY_ERR;
 }
 
 VALKEY_UNUSED

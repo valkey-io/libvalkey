@@ -85,7 +85,7 @@ static int valkeyIvykisAttach(valkeyAsyncContext *ac) {
 }
 
 /* Internal adapter function with correct function signature. */
-static int valkeyIvykisAttachAdapter(valkeyAsyncContext *ac, VALKEY_UNUSED void *) {
+static int valkeyIvykisAttachAdapter(valkeyAsyncContext *ac, VALKEY_UNUSED void *data) {
     return valkeyIvykisAttach(ac);
 }
 
