@@ -220,7 +220,7 @@ static int caresStatusToEai(int status) {
 
 /* Drive c-ares poll loop until res->done or timeout_ms has elapsed since
  * start.  timeout_ms is in (0, INT_MAX). */
-static void caresPollLoop(ares_channel_t *channel, struct caresSockState *st,
+static void caresPollLoop(ares_channel channel, struct caresSockState *st,
                           struct caresResult *res, uint64_t start, long timeout_ms) {
     while (!res->done) {
         if (st->nfds == 0)
@@ -279,7 +279,7 @@ static int resolveIpLiteral(const char *host, const char *portstr,
  * Returns 0 on success (result set), or a getaddrinfo-compatible error code. */
 static int valkeyResolveCares(const char *host, int port, int flags,
                               long timeout_ms, struct addrinfo **result) {
-    ares_channel_t *channel = NULL;
+    ares_channel channel = NULL;
     struct ares_options opts;
     struct ares_addrinfo_hints hints;
     struct caresResult res = {0, 0, NULL};
