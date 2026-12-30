@@ -10,7 +10,7 @@ This document describes using `libvalkey` in standalone (non-cluster) mode, incl
   - [Executing commands](#executing-commands)
   - [Using replies](#using-replies)
   - [Reply types](#reply-types)
-  - [Disconnecting/cleanup](#disconnectingcleanup)
+  - [Disconnecting and cleanup](#disconnecting-and-cleanup)
   - [Pipelining](#pipelining)
   - [Errors](#errors)
   - [Thread safety](#thread-safety)
@@ -24,7 +24,7 @@ This document describes using `libvalkey` in standalone (non-cluster) mode, incl
   - [Connecting](#connecting-1)
     - [Attaching an adapter via connection options](#attaching-an-adapter-via-connection-options)
   - [Executing commands](#executing-commands-1)
-  - [Disconnecting/cleanup](#disconnectingcleanup-1)
+  - [Disconnecting and cleanup](#disconnecting-and-cleanup-1)
 - [TLS support](#tls-support)
 
 ## Synchronous API
@@ -157,7 +157,7 @@ When a `valkeyReply` is returned, you should test the `valkeyReply->type` field 
 - `VALKEY_REPLY_ATTR` - An attribute reply. As of yet unused by valkey-server.
 - `VALKEY_REPLY_PUSH` - An out of band push reply. This is also array-like in nature.
 
-### Disconnecting/cleanup
+### Disconnecting and cleanup
 
 When libvalkey returns non-null `valkeyReply` structs you are responsible for freeing them with `valkeyFreeReplyObject`.  In order to disconnect and free the context simply call `valkeyFree`.
 
@@ -423,7 +423,7 @@ void exec_some_commands(valkeyAsyncContext *ac, struct my_app_data *data) {
 }
 ```
 
-### Disconnecting/cleanup
+### Disconnecting and cleanup
 
 For a graceful disconnect use `valkeyAsyncDisconnect` which will block new commands from being issued.
 The connection is only terminated when all pending commands have been sent, their respective replies have been read, and their respective callbacks have been executed.

@@ -10,7 +10,7 @@ It is not intended as a complete reference. For that it's always best to refer t
   - [Connection options](#connection-options)
   - [Executing commands](#executing-commands)
   - [Executing commands on a specific node](#executing-commands-on-a-specific-node)
-  - [Disconnecting/cleanup](#disconnectingcleanup)
+  - [Disconnecting and cleanup](#disconnecting-and-cleanup)
   - [Pipelining](#pipelining)
   - [Events](#events)
 - [Asynchronous API](#asynchronous-api)
@@ -18,7 +18,7 @@ It is not intended as a complete reference. For that it's always best to refer t
   - [Connection options](#connection-options-1)
   - [Executing commands](#executing-commands-1)
   - [Executing commands on a specific node](#executing-commands-on-a-specific-node-1)
-  - [Disconnecting/cleanup](#disconnectingcleanup-1)
+  - [Disconnecting and cleanup](#disconnecting-and-cleanup-1)
   - [Events](#events-1)
 - [Miscellaneous](#miscellaneous)
   - [TLS support](#tls-support)
@@ -124,7 +124,7 @@ This function handles `printf`-like arguments similar to `valkeyClusterCommand`,
 If the command times out or the connection to the node fails, a slot map update is scheduled to be performed when the next command is sent.
 `valkeyClusterCommandToNode` also performs a slot map update if it has previously been scheduled.
 
-### Disconnecting/cleanup
+### Disconnecting and cleanup
 
 To disconnect and free the context the following function can be used:
 
@@ -305,7 +305,7 @@ status = valkeyClusterAsyncCommandToNode(acc, node, commandCallback, privdata, "
 This function will only attempt to send the command to a specific node and will not perform redirects or retries, but communication errors will trigger a slot map update just like the commonly used API.
 
 
-### Disconnecting/cleanup
+### Disconnecting and cleanup
 
 Asynchronous cluster connections can be terminated using:
 
