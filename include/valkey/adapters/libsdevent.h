@@ -144,6 +144,8 @@ static void valkeyLibsdeventSetTimeout(void *userdata, struct timeval tv) {
         sd_event_add_time_relative(e->event, &e->timerSource, CLOCK_MONOTONIC, usec, 1, valkeyLibsdeventTimeoutHandler, e);
     } else {
         sd_event_source_set_time_relative(e->timerSource, usec);
+        /* A one-shot source is disabled after it has fired. */
+        sd_event_source_set_enabled(e->timerSource, SD_EVENT_ONESHOT);
     }
 }
 
