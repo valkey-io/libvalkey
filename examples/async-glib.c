@@ -56,6 +56,7 @@ gint main(gint argc G_GNUC_UNUSED, gchar *argv[] G_GNUC_UNUSED) {
     source = valkey_source_new(ac);
     mainloop = g_main_loop_new(context, FALSE);
     g_source_attach(source, context);
+    g_source_unref(source); /* The main context and ac hold their own references. */
 
     valkeyAsyncSetConnectCallback(ac, connect_cb);
     valkeyAsyncSetDisconnectCallback(ac, disconnect_cb);
