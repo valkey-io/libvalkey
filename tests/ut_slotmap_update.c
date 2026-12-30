@@ -1025,6 +1025,127 @@ void test_get_node_from_redirect_reply_invalid(void) {
     valkeyClusterFree(cc);
 }
 
+/* Allocations succeed until allocations_left reaches zero, then all fail. */
+static int allocations_left;
+
+static void *failing_malloc(size_t size) {
+    return allocations_left-- > 0 ? malloc(size) : NULL;
+}
+
+static void *failing_calloc(size_t nmemb, size_t size) {
+    return allocations_left-- > 0 ? calloc(nmemb, size) : NULL;
+}
+
+static void *failing_realloc(void *ptr, size_t size) {
+    return allocations_left-- > 0 ? realloc(ptr, size) : NULL;
+}
+
+static void set_failing_allocators(int successful_allocations) {
+    valkeyAllocFuncs ha = {
+        .mallocFn = failing_malloc,
+        .callocFn = failing_calloc,
+        .reallocFn = failing_realloc,
+        .strdupFn = strdup,
+        .freeFn = free,
+    };
+    allocations_left = successful_allocations;
+    valkeySetAllocators(&ha);
+}
+
+/* The address of a node with an empty ip is built from the host the reply was
+ * received from. A short host makes an address built by appending to a copy of
+ * the host allocate more than once. */
+void test_parse_cluster_nodes_with_empty_ip_oom(void) {
+    valkeyClusterOptions options = {0};
+    valkeyClusterContext *cc = createClusterContext(&options);
+    valkeyContext *c = valkeyContextInit();
+    c->tcp.host = strdup("h1");
+
+    dict *nodes = NULL;
+    for (int n = 0; nodes == NULL; n++) {
+        assert(n < 1000);
+        valkeyReply *reply = create_cluster_nodes_reply(
+            "752d150249c157c7cb312b6b056517bbbecb42d2 :6379@16379 myself,master - 0 0 0 connected 0-16383\n");
+        set_failing_allocators(n);
+        nodes = parse_cluster_nodes(cc, c, reply);
+        valkeyResetAllocators();
+        valkeyFreeReplyObject(reply);
+        if (nodes == NULL) {
+            assert(cc->err == VALKEY_ERR_OOM);
+            valkeyClusterClearError(cc);
+        }
+    }
+
+    dictIterator di;
+    dictInitIterator(&di, nodes);
+    valkeyClusterNode *node = dictGetVal(dictNext(&di));
+    assert(strcmp(node->addr, "h1:6379") == 0);
+
+    dictRelease(nodes);
+    valkeyFree(c);
+    valkeyClusterFree(cc);
+}
+
+void test_parse_cluster_slots_with_short_host_oom(void) {
+    valkeyClusterOptions options = {0};
+    valkeyClusterContext *cc = createClusterContext(&options);
+    valkeyContext *c = valkeyContextInit();
+
+    dict *nodes = NULL;
+    for (int n = 0; nodes == NULL; n++) {
+        assert(n < 1000);
+        valkeyReply *reply = create_cluster_slots_reply(
+            "[[0, 16383, ['h1', 6379, 'e7d1eecce10fd6bb5eb35b9f99a514335d9ba9ca']]]");
+        set_failing_allocators(n);
+        nodes = parse_cluster_slots(cc, c, reply);
+        valkeyResetAllocators();
+        valkeyFreeReplyObject(reply);
+        if (nodes == NULL) {
+            assert(cc->err == VALKEY_ERR_OOM);
+            valkeyClusterClearError(cc);
+        }
+    }
+
+    dictIterator di;
+    dictInitIterator(&di, nodes);
+    valkeyClusterNode *node = dictGetVal(dictNext(&di));
+    assert(strcmp(node->addr, "h1:6379") == 0);
+
+    dictRelease(nodes);
+    valkeyFree(c);
+    valkeyClusterFree(cc);
+}
+
+/* A redirect with an empty endpoint uses the short host the reply was
+ * received from. */
+void test_get_node_from_redirect_reply_empty_endpoint_oom(void) {
+    valkeyClusterOptions options = {0};
+    valkeyClusterContext *cc = createClusterContext(&options);
+    valkeyContext *c = valkeyContextInit();
+    c->tcp.host = strdup("h1");
+
+    valkeyClusterNode *node = NULL;
+    int slot = -1;
+    for (int n = 0; node == NULL; n++) {
+        assert(n < 1000);
+        slot = -1;
+        valkeyReply *reply = create_reply("-MOVED 9718 :7403\r\n", 19);
+        set_failing_allocators(n);
+        node = getNodeFromRedirectReply(cc, c, reply, &slot);
+        valkeyResetAllocators();
+        valkeyFreeReplyObject(reply);
+        if (node == NULL) {
+            assert(cc->err == VALKEY_ERR_OOM);
+            valkeyClusterClearError(cc);
+        }
+    }
+    assert(slot == 9718);
+    assert(strcmp(node->addr, "h1:7403") == 0);
+
+    valkeyFree(c);
+    valkeyClusterFree(cc);
+}
+
 int main(void) {
     test_parse_cluster_nodes(false /* replicas not parsed */);
     test_parse_cluster_nodes(true /* replicas parsed */);
@@ -1048,5 +1169,9 @@ int main(void) {
     test_get_node_from_redirect_reply();
     test_get_node_from_redirect_reply_empty_endpoint();
     test_get_node_from_redirect_reply_invalid();
+
+    test_parse_cluster_nodes_with_empty_ip_oom();
+    test_parse_cluster_slots_with_short_host_oom();
+    test_get_node_from_redirect_reply_empty_endpoint_oom();
     return 0;
 }
