@@ -10,7 +10,7 @@ It is not intended as a complete reference. For that it's always best to refer t
   - [Connection options](#connection-options)
   - [Executing commands](#executing-commands)
   - [Executing commands on a specific node](#executing-commands-on-a-specific-node)
-  - [Disconnecting/cleanup](#disconnecting-cleanup)
+  - [Disconnecting and cleanup](#disconnecting-and-cleanup)
   - [Pipelining](#pipelining)
   - [Events](#events)
 - [Asynchronous API](#asynchronous-api)
@@ -18,7 +18,7 @@ It is not intended as a complete reference. For that it's always best to refer t
   - [Connection options](#connection-options-1)
   - [Executing commands](#executing-commands-1)
   - [Executing commands on a specific node](#executing-commands-on-a-specific-node-1)
-  - [Disconnecting/cleanup](#disconnecting-cleanup-1)
+  - [Disconnecting and cleanup](#disconnecting-and-cleanup-1)
   - [Events](#events-1)
 - [Miscellaneous](#miscellaneous)
   - [TLS support](#tls-support)
@@ -124,7 +124,7 @@ This function handles `printf`-like arguments similar to `valkeyClusterCommand`,
 If the command times out or the connection to the node fails, a slot map update is scheduled to be performed when the next command is sent.
 `valkeyClusterCommandToNode` also performs a slot map update if it has previously been scheduled.
 
-### Disconnecting/cleanup
+### Disconnecting and cleanup
 
 To disconnect and free the context the following function can be used:
 
@@ -155,15 +155,15 @@ if (valkeyClusterAppendCommand(cc, "GET foo") != VALKEY_OK) {
 }
 
 valkeyReply *reply;
-if (valkeyClusterGetReply(cc,&reply) != VALKEY_OK) {
-    fprintf(stderr, "Error reading reply %zu: %s\n", i, c->errstr);
+if (valkeyClusterGetReply(cc, (void **)&reply) != VALKEY_OK) {
+    fprintf(stderr, "Error reading reply: %s\n", cc->errstr);
     exit(1);
 }
 // Handle the reply for SET here.
 valkeyFreeReplyObject(reply);
 
-if (valkeyClusterGetReply(cc,&reply) != VALKEY_OK) {
-    fprintf(stderr, "Error reading reply %zu: %s\n", i, c->errstr);
+if (valkeyClusterGetReply(cc, (void **)&reply) != VALKEY_OK) {
+    fprintf(stderr, "Error reading reply: %s\n", cc->errstr);
     exit(1);
 }
 // Handle the reply for GET here.
@@ -273,7 +273,7 @@ See previous [Connection options](#connection-options) section for common option
 Executing commands in an asynchronous context work similarly to the synchronous context, except that you can pass a callback that will be invoked when the reply is received.
 
 ```c
-int status = valkeyClusterAsyncCommand(cc, commandCallback, privdata,
+int status = valkeyClusterAsyncCommand(acc, commandCallback, privdata,
                                        "SET %s %s", "key", "value");
 ```
 
@@ -302,10 +302,10 @@ When there is a need to send commands to a specific node, the following low-leve
 status = valkeyClusterAsyncCommandToNode(acc, node, commandCallback, privdata, "DBSIZE");
 ```
 
-This functions will only attempt to send the command to a specific node and will not perform redirects or retries, but communication errors will trigger a slot map update just like the commonly used API.
+This function will only attempt to send the command to a specific node and will not perform redirects or retries, but communication errors will trigger a slot map update just like the commonly used API.
 
 
-### Disconnecting/cleanup
+### Disconnecting and cleanup
 
 Asynchronous cluster connections can be terminated using:
 
@@ -315,7 +315,8 @@ valkeyClusterAsyncDisconnect(acc);
 
 When this function is called, connections are **not** immediately terminated.
 Instead, new commands are no longer accepted and connections are only terminated when all pending commands have been written to a socket, their respective replies have been read and their respective callbacks have been executed.
-After this, the disconnection callback is executed with the `VALKEY_OK` status and the context object is freed.
+After this, the disconnection callback is executed with the `VALKEY_OK` status for each node connection.
+The cluster context itself is not freed; call `valkeyClusterAsyncFree()` when it is no longer needed.
 
 ### Events
 
@@ -352,7 +353,7 @@ void(valkeyAsyncContext *ac, int status);
 ```
 
 On a connection attempt, the `status` argument is set to `VALKEY_OK` when the connection was successful.
-The file description of the connection socket can be retrieved from a `valkeyAsyncContext` as `ac->c->fd`.
+The file descriptor of the connection socket can be retrieved from a `valkeyAsyncContext` as `ac->c->fd`.
 
 The disconnect callback function should have the following prototype, aliased to `valkeyDisconnectCallback`:
 ```c
@@ -411,8 +412,8 @@ There is no bookkeeping for already iterated nodes when a restart is triggered, 
 
 Note that when `valkeyClusterCommandToNode` is called, a slot map update can happen if it has been scheduled by the previous command, for example if the previous call to `valkeyClusterCommandToNode` timed out or the node wasn't reachable.
 
-To detect when the slot map has been updated, you can check if the slot map version (`iter.route_version`) is equal to the current cluster context's slot map version (`cc->route_version`).
-If it isn't, it means that the slot map has been updated and the iterator will restart itself at the next call to `valkeyClusterNodeNext`.
+The iterator is opaque, so to detect when the slot map has been updated, save the slot map version (`cc->route_version`) when initiating the iterator and compare it with the current value after each command.
+If they differ, the slot map has been updated and the iterator will restart itself at the next call to `valkeyClusterNodeNext`.
 
 Another way to detect that the slot map has been updated is to [register an event callback](#events-per-cluster-context) and look for the event `VALKEYCLUSTER_EVENT_SLOTMAP_UPDATED`.
 
@@ -426,5 +427,6 @@ For details, see the comments inside `gencommands.py`.
 
 ### Random number generator
 
-This library uses [random()](https://linux.die.net/man/3/random) while selecting a node used for requesting the cluster topology (slot map).
+The asynchronous API uses [random()](https://linux.die.net/man/3/random) while selecting a node used for requesting the cluster topology (slot map).
+The synchronous API tries the known nodes in a fixed order instead.
 A user should seed the random number generator using [`srandom()`](https://linux.die.net/man/3/srandom) to get less predictability in the node selection.

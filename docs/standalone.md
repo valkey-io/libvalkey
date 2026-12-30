@@ -10,7 +10,7 @@ This document describes using `libvalkey` in standalone (non-cluster) mode, incl
   - [Executing commands](#executing-commands)
   - [Using replies](#using-replies)
   - [Reply types](#reply-types)
-  - [Disconnecting/cleanup](#disconnecting-cleanup)
+  - [Disconnecting and cleanup](#disconnecting-and-cleanup)
   - [Pipelining](#pipelining)
   - [Errors](#errors)
   - [Thread safety](#thread-safety)
@@ -24,7 +24,7 @@ This document describes using `libvalkey` in standalone (non-cluster) mode, incl
   - [Connecting](#connecting-1)
     - [Attaching an adapter via connection options](#attaching-an-adapter-via-connection-options)
   - [Executing commands](#executing-commands-1)
-  - [Disconnecting/cleanup](#disconnecting-cleanup-1)
+  - [Disconnecting and cleanup](#disconnecting-and-cleanup-1)
 - [TLS support](#tls-support)
 
 ## Synchronous API
@@ -45,7 +45,8 @@ valkeyContext *valkeyConnectWithOptions(valkeyOptions *opt);
 
 When connecting to a server, libvalkey will return `NULL` in the event that we can't allocate the context, and set the `err` member if we can connect but there are issues. So when connecting it's simple to handle error states.
 
-When a hostname resolves to multiple addresses, libvalkey will try each address in order until one succeeds or all have failed. Note that the `connect_timeout` applies per address, so the total connection time may be up to N × timeout when multiple addresses are unreachable.
+When a hostname resolves to multiple addresses, a blocking connect will try each address in order until one succeeds or all have failed. Note that the `connect_timeout` applies per address, so the total connection time may be up to N × timeout when multiple addresses are unreachable.
+A non-blocking connect, which the asynchronous API also uses, skips addresses that fail at once and then uses the first address where the connect is started; it does not move on to the next address if that connect later fails or times out.
 
 #### DNS resolution with c-ares
 
@@ -77,8 +78,8 @@ if (tcp)  {
     VALKEY_OPTIONS_SET_UNIX(&opt, "/tmp/valkey.sock");
 }
 
-// You may attach any arbitrary data to the context
-VALKEY_OPTIONS_SET_PRIVDATA(&opt, my_data);
+// You may attach any arbitrary data to the context, with an optional destructor (or NULL)
+VALKEY_OPTIONS_SET_PRIVDATA(&opt, my_data, my_data_free);
 ```
 
 There are also several flags you can specify when using the `valkeyOptions` helper struct.
@@ -101,22 +102,23 @@ The primary command interface is a `printf`-like function that takes a format st
 valkeyReply *reply = valkeyCommand(ctx, "INCRBY %s %d", "counter", 42);
 
 if (reply == NULL) {
-    fprintf(stderr, "Communication error: %s\n", c->err ? c->errstr : "Unknown error");
+    fprintf(stderr, "Communication error: %s\n", ctx->err ? ctx->errstr : "Unknown error");
 } else if (reply->type == VALKEY_REPLY_ERROR) {
     fprintf(stderr, "Error response from server: %s\n", reply->str);
 } else if (reply->type != VALKEY_REPLY_INTEGER) {
     // Very unlikely but should be checked.
     fprintf(stderr, "Error:  Non-integer reply to INCRBY?\n");
+} else {
+    printf("New value of 'counter' is %lld\n", reply->integer);
 }
 
-printf("New value of 'counter' is %lld\n", reply->integer);
 valkeyFreeReplyObject(reply);
 ```
 
 If you need to deliver binary safe strings to the server, you can use the `%b` format specifier which requires you to pass the length as well.
 
 ```c
-struct binary { int x; int y; } = {0xdeadbeef, 0xcafebabe};
+struct { unsigned int x; unsigned int y; } binary = {0xdeadbeef, 0xcafebabe};
 valkeyReply *reply = valkeyCommand(ctx, "SET %s %b", "some-key", &binary, sizeof(binary));
 ```
 
@@ -148,14 +150,14 @@ When a `valkeyReply` is returned, you should test the `valkeyReply->type` field 
 - `VALKEY_REPLY_BOOL` - A boolean reply which will be in `reply->integer`.
 - `VALKEY_REPLY_BIGNUM` - As of yet unused, but the string would be in `reply->str`.
 - `VALKEY_REPLY_STRING` - A string reply which will be in `reply->str`.
-- `VALKEY_REPLY_VERB` - A verbatim string reply which will be in `reply->str` and who's type will be in `reply->vtype`.
+- `VALKEY_REPLY_VERB` - A verbatim string reply which will be in `reply->str` and whose type will be in `reply->vtype`.
 - `VALKEY_REPLY_ARRAY` - An array reply where each element is in `reply->element` with the number of elements in `reply->elements`.
 - `VALKEY_REPLY_MAP` - A map reply, which structurally looks just like `VALKEY_REPLY_ARRAY` only is meant to represent keys and values. As with an array reply you can access the elements with `reply->element` and `reply->elements`.
 - `VALKEY_REPLY_SET` - Another array-like reply representing a set (e.g. a reply from `SMEMBERS`). Access via `reply->element` and `reply->elements`.
 - `VALKEY_REPLY_ATTR` - An attribute reply. As of yet unused by valkey-server.
 - `VALKEY_REPLY_PUSH` - An out of band push reply. This is also array-like in nature.
 
-### Disconnecting/cleanup
+### Disconnecting and cleanup
 
 When libvalkey returns non-null `valkeyReply` structs you are responsible for freeing them with `valkeyFreeReplyObject`.  In order to disconnect and free the context simply call `valkeyFree`.
 
@@ -203,6 +205,7 @@ for (size_t i = 0; i < 100000; i++) {
 ```c
 valkeyReply *reply = valkeyCommand(c, "SUBSCRIBE channel");
 assert(reply != NULL && !c->err);
+valkeyFreeReplyObject(reply);
 
 while (valkeyGetReply(c, (void**)&reply) == VALKEY_OK) {
     // Do something with the message...
@@ -278,8 +281,8 @@ valkeySetPushCallback(c, my_push_handler);
 
 ```c
 void my_async_push_handler(valkeyAsyncContext *ac, void *reply) {
-    // As with other async replies, libvalkey will free it for you, unless you have
-    // configured the context with `VALKEY_OPT_NOAUTOFREE`.
+    // In an asynchronous context, libvalkey frees the reply after this handler
+    // returns, even if `VALKEY_OPT_NOAUTOFREEREPLIES` is set.
 }
 
 // Initialization, etc
@@ -414,13 +417,13 @@ void my_get_callback(valkeyAsyncContext *ac, void *r, void *privdata) {
     data->get_replies++;
 }
 
-int exec_some_commands(struct my_app_data *data) {
+void exec_some_commands(valkeyAsyncContext *ac, struct my_app_data *data) {
     valkeyAsyncCommand(ac, my_incrby_callback, data, "INCRBY mykey %d", 42);
     valkeyAsyncCommand(ac, my_get_callback, data, "GET %s", "mykey");
 }
 ```
 
-### Disconnecting/cleanup
+### Disconnecting and cleanup
 
 For a graceful disconnect use `valkeyAsyncDisconnect` which will block new commands from being issued.
 The connection is only terminated when all pending commands have been sent, their respective replies have been read, and their respective callbacks have been executed.
