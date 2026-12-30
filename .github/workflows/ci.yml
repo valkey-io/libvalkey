@@ -54,6 +54,28 @@ jobs:
       with:
         packages: libevent-dev libuv1-dev libev-dev libglib2.0-dev valkey-server
         version: 1.0
+    - name: Cache libhv
+      id: cache-libhv
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/libhv
+        key: libhv-71770e04becaa149e0ef8ffc4d3900c5466ddddb-ubuntu-24.04
+    - name: Build libhv
+      if: steps.cache-libhv.outputs.cache-hit != 'true'
+      env:
+        CC: cc # The cached build is shared by all compilers in the matrix.
+      run: |
+        curl -sSfL --retry 3 https://github.com/ithewei/libhv/archive/71770e04becaa149e0ef8ffc4d3900c5466ddddb.tar.gz | tar xz -C /tmp
+        cmake -S /tmp/libhv-71770e04becaa149e0ef8ffc4d3900c5466ddddb -B /tmp/libhv-build \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_SHARED=ON -DBUILD_STATIC=OFF -DBUILD_EXAMPLES=OFF -DBUILD_UNITTEST=OFF \
+              -DWITH_EVPP=OFF -DWITH_HTTP=OFF
+        cmake --build /tmp/libhv-build -j "$(nproc)"
+        cmake --install /tmp/libhv-build --prefix ~/libhv
+    - name: Install libhv
+      run: |
+        sudo cp -R ~/libhv/. /usr/local/
+        sudo ldconfig
     - name: Setup compiler
       run: |
         COMP="${{ matrix.compiler }}"
