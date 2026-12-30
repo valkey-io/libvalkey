@@ -26,6 +26,11 @@ ifeq ($(USE_TLS),1)
   TLS_LDFLAGS=-lssl -lcrypto
 endif
 
+# A libvalkey built with USE_CARES=1 needs c-ares when linked statically.
+ifeq ($(USE_CARES),1)
+  CARES_LDFLAGS=-lcares
+endif
+
 .PHONY: all clean
 
 all: $(EXAMPLES)
@@ -37,43 +42,43 @@ $(TLS_STLIBNAME):
 	USE_TLS=1 $(MAKE) -C ../
 
 example-blocking: blocking.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-blocking-push: blocking-push.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-blocking-tls: blocking-tls.c $(STLIBNAME) $(TLS_STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME) $(TLS_STLIBNAME) $(TLS_LDFLAGS)
+	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME) $(TLS_STLIBNAME) $(TLS_LDFLAGS) $(CARES_LDFLAGS)
 
 example-async-libevent: async-libevent.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-async-libevent-tls: async-libevent-tls.c $(STLIBNAME) $(TLS_STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME) $(TLS_STLIBNAME) $(TLS_LDFLAGS)
+	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME) $(TLS_STLIBNAME) $(TLS_LDFLAGS) $(CARES_LDFLAGS)
 
 example-async-libev: async-libev.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -lev $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< -lev $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-async-libhv: async-libhv.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -lhv $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< -lhv $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-async-libsdevent: async-libsdevent.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -lsystemd $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< -lsystemd $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-async-glib: async-glib.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< $(shell pkg-config --cflags --libs glib-2.0) $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< $(shell pkg-config --cflags --libs glib-2.0) $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-async-ivykis: async-ivykis.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -livykis $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< -livykis $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-async-macosx: async-macosx.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -framework CoreFoundation $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< -framework CoreFoundation $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-async-poll: async-poll.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-async-disable-timeout: async-disable-timeout.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME) $(CARES_LDFLAGS)
 
 ifndef AE_DIR
 example-async-ae:
@@ -83,17 +88,17 @@ else
 example-async-ae: async-ae.c $(STLIBNAME)
 	$(CC) -o $@ $(CFLAGS) $(LDFLAGS) -I$(AE_DIR) $< $(AE_DIR)/ae.o $(AE_DIR)/zmalloc.o \
 	$(AE_DIR)/monotonic.o $(AE_DIR)/anet.o $(AE_DIR)/serverassert.o $(AE_DIR)/../deps/jemalloc/lib/libjemalloc.a \
-	-pthread $(STLIBNAME)
+	-pthread $(STLIBNAME) $(CARES_LDFLAGS)
 endif
 
 ifndef LIBUV_DIR
 # dynamic link libuv.so
 example-async-libuv: async-libuv.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) -I$(LIBUV_DIR)/include $< -luv -lpthread -lrt $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) -I$(LIBUV_DIR)/include $< -luv -lpthread -lrt $(STLIBNAME) $(CARES_LDFLAGS)
 else
 # use user provided static lib
 example-async-libuv: async-libuv.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) -I$(LIBUV_DIR)/include $< $(LIBUV_DIR)/.libs/libuv.a -lpthread -lrt $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) -I$(LIBUV_DIR)/include $< $(LIBUV_DIR)/.libs/libuv.a -lpthread -lrt $(STLIBNAME) $(CARES_LDFLAGS)
 endif
 
 ifeq ($(and $(QT_MOC),$(QT_INCLUDE_DIR),$(QT_LIBRARY_DIR)),)
@@ -106,23 +111,23 @@ example-async-qt: async-qt.cpp $(STLIBNAME)
 	    $(CXX) -x c++ -o qt-adapter-moc.o -c - $(CFLAGS) -I$(QT_INCLUDE_DIR) -I$(QT_INCLUDE_DIR)/QtCore
 	$(QT_MOC) async-qt.h | \
 	    $(CXX) -x c++ -o qt-example-moc.o -c - $(CFLAGS) -I$(QT_INCLUDE_DIR) -I$(QT_INCLUDE_DIR)/QtCore
-	$(CXX) -o $@ $(CFLAGS) $(LDFLAGS) -I$(QT_INCLUDE_DIR) -I$(QT_INCLUDE_DIR)/QtCore -L$(QT_LIBRARY_DIR) qt-adapter-moc.o qt-example-moc.o $< -pthread $(STLIBNAME) -lQt6Core
+	$(CXX) -o $@ $(CFLAGS) $(LDFLAGS) -I$(QT_INCLUDE_DIR) -I$(QT_INCLUDE_DIR)/QtCore -L$(QT_LIBRARY_DIR) qt-adapter-moc.o qt-example-moc.o $< -pthread $(STLIBNAME) -lQt6Core $(CARES_LDFLAGS)
 endif
 
 example-cluster-async: cluster-async.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-cluster-async-tls: cluster-async-tls.c $(STLIBNAME) $(TLS_STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME) $(TLS_STLIBNAME) $(TLS_LDFLAGS)
+	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME) $(TLS_STLIBNAME) $(TLS_LDFLAGS) $(CARES_LDFLAGS)
 
 example-cluster-clientside-caching-async: cluster-clientside-caching-async.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< -levent $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-cluster-simple: cluster-simple.c $(STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME)
+	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME) $(CARES_LDFLAGS)
 
 example-cluster-tls: cluster-tls.c $(STLIBNAME) $(TLS_STLIBNAME)
-	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME) $(TLS_STLIBNAME) $(TLS_LDFLAGS)
+	$(CC) -o $@ $(CFLAGS) $< $(STLIBNAME) $(TLS_STLIBNAME) $(TLS_LDFLAGS) $(CARES_LDFLAGS)
 
 clean:
 	rm -f example-* *.o
