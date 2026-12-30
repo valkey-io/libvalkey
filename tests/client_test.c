@@ -1940,6 +1940,14 @@ static void test_throughput(struct config config) {
 
 struct event_base *base;
 
+static int server_has_debug_sleep(struct config config) {
+    valkeyContext *c = valkeyConnect(config.tcp.host, config.tcp.port);
+    assert(c != NULL && c->err == 0);
+    int detected = detect_debug_sleep(c);
+    valkeyFree(c);
+    return detected;
+}
+
 typedef struct TestState {
     valkeyOptions *options;
     int checkpoint;
@@ -2677,14 +2685,10 @@ static void test_command_timeout_with_retry_in_callback(struct config config) {
     test("Command timeout callback can't queue new commands: ");
 
     /* This test requires DEBUG SLEEP which may not be available. */
-    valkeyContext *c = valkeyConnect(config.tcp.host, config.tcp.port);
-    assert(c != NULL);
-    if (!detect_debug_sleep(c)) {
-        valkeyFree(c);
+    if (!server_has_debug_sleep(config)) {
         test_skipped();
         return;
     }
-    valkeyFree(c);
 
     base = event_base_new();
     struct event *timeout = evtimer_new(base, timeout_cb, NULL);
@@ -2826,14 +2830,10 @@ static void test_command_timeout_with_continuous_writes(struct config config) {
     test("Command timeout fires despite continuous writes: ");
 
     /* This test requires DEBUG SLEEP which may not be available. */
-    valkeyContext *c = valkeyConnect(config.tcp.host, config.tcp.port);
-    assert(c != NULL);
-    if (!detect_debug_sleep(c)) {
-        valkeyFree(c);
+    if (!server_has_debug_sleep(config)) {
         test_skipped();
         return;
     }
-    valkeyFree(c);
 
     base = event_base_new();
     struct event *timeout = evtimer_new(base, timeout_cb, NULL);
@@ -2866,6 +2866,211 @@ static void test_command_timeout_with_continuous_writes(struct config config) {
     event_base_free(base);
 
     test_cond(state.timed_out == 1);
+}
+
+/* Block until the server answers, for example after a DEBUG SLEEP that a
+ * timed out command left running. */
+static void wait_until_server_responds(struct config config) {
+    valkeyContext *c = valkeyConnect(config.tcp.host, config.tcp.port);
+    assert(c != NULL && c->err == 0);
+    valkeyReply *reply = valkeyCommand(c, "PING");
+    assert(reply != NULL);
+    valkeyFreeReplyObject(reply);
+    valkeyFree(c);
+}
+
+/* 1 for a reply, -1 for a NULL reply (timeout). */
+static int timed_reply;
+
+static void timed_reply_cb(valkeyAsyncContext *ac, void *reply, void *privdata) {
+    (void)privdata;
+    timed_reply = reply != NULL ? 1 : -1;
+    if (reply != NULL)
+        valkeyAsyncDisconnect(ac);
+    event_base_loopbreak(base);
+}
+
+static void send_sleep_cb(evutil_socket_t fd, short event, void *arg) {
+    (void)fd;
+    (void)event;
+    valkeyAsyncCommand(arg, timed_reply_cb, NULL, "DEBUG SLEEP 0.3");
+}
+
+static void test_command_timeout_starts_with_command(struct config config) {
+    test("Command timeout counts from the command, not from an idle connect: ");
+    if (!server_has_debug_sleep(config)) {
+        test_skipped();
+        return;
+    }
+    base = event_base_new();
+    struct event *timeout = evtimer_new(base, timeout_cb, NULL);
+    struct timeval timeout_tv = {.tv_sec = 10};
+    evtimer_add(timeout, &timeout_tv);
+
+    /* The adapter is attached during the connect, so the connect completes
+     * with no command pending. */
+    struct timeval command_timeout = {.tv_usec = 500000};
+    valkeyOptions options = get_server_tcp_options(config);
+    options.command_timeout = &command_timeout;
+    options.attach_fn = valkeyLibeventAttachAdapter;
+    options.attach_data = base;
+    valkeyAsyncContext *ac = valkeyAsyncConnectWithOptions(&options);
+    assert(ac != NULL && ac->err == 0);
+
+    /* The 300 ms command, sent 400 ms after the connect, fits in 500 ms. */
+    timed_reply = 0;
+    struct event *send = evtimer_new(base, send_sleep_cb, ac);
+    struct timeval send_tv = {.tv_usec = 400000};
+    evtimer_add(send, &send_tv);
+
+    event_base_dispatch(base);
+    event_free(send);
+    event_free(timeout);
+    event_base_free(base);
+    wait_until_server_responds(config);
+
+    test_cond(timed_reply == 1);
+}
+
+static struct timeval changed_timeout;
+
+static void change_timeout_on_connect_cb(valkeyAsyncContext *ac, int status) {
+    assert(status == VALKEY_OK);
+    /* The command arms the command timer, then the timeout is changed. */
+    valkeyAsyncCommand(ac, timed_reply_cb, NULL, "DEBUG SLEEP 0.6");
+    assert(valkeyAsyncSetTimeout(ac, changed_timeout) == VALKEY_OK);
+}
+
+/* Change the command timeout while the timer runs for a 600 ms command. */
+static int run_with_changed_timeout(struct config config, struct timeval initial,
+                                    struct timeval changed) {
+    base = event_base_new();
+    struct event *timeout = evtimer_new(base, timeout_cb, NULL);
+    struct timeval timeout_tv = {.tv_sec = 10};
+    evtimer_add(timeout, &timeout_tv);
+
+    changed_timeout = changed;
+    valkeyOptions options = get_server_tcp_options(config);
+    options.command_timeout = &initial;
+    options.attach_fn = valkeyLibeventAttachAdapter;
+    options.attach_data = base;
+    options.async_connect_callback = change_timeout_on_connect_cb;
+    valkeyAsyncContext *ac = valkeyAsyncConnectWithOptions(&options);
+    assert(ac != NULL && ac->err == 0);
+
+    timed_reply = 0;
+    event_base_dispatch(base);
+    event_free(timeout);
+    event_base_free(base);
+    wait_until_server_responds(config);
+    return timed_reply;
+}
+
+static void test_command_timeout_change_applies_to_running_timer(struct config config) {
+    if (!server_has_debug_sleep(config)) {
+        test("A changed command timeout applies to a running command: ");
+        test_skipped();
+        return;
+    }
+
+    test("A shorter command timeout applies to a running command: ");
+    test_cond(run_with_changed_timeout(config, (struct timeval){.tv_sec = 5},
+                                       (struct timeval){.tv_usec = 200000}) == -1);
+
+    test("A longer command timeout applies to a running command: ");
+    test_cond(run_with_changed_timeout(config, (struct timeval){.tv_usec = 300000},
+                                       (struct timeval){.tv_sec = 3}) == 1);
+}
+
+static void sleep_on_connect_cb(valkeyAsyncContext *ac, int status) {
+    assert(status == VALKEY_OK);
+    valkeyAsyncCommand(ac, timed_reply_cb, NULL, "DEBUG SLEEP 0.6");
+}
+
+static void set_timeout_cb(evutil_socket_t fd, short event, void *arg) {
+    (void)fd;
+    (void)event;
+    struct timeval tv = {.tv_usec = 200000};
+    assert(valkeyAsyncSetTimeout(arg, tv) == VALKEY_OK);
+}
+
+static void test_command_timeout_set_while_waiting(struct config config) {
+    test("A command timeout set while a command waits for its reply applies to it: ");
+    if (!server_has_debug_sleep(config)) {
+        test_skipped();
+        return;
+    }
+    base = event_base_new();
+    struct event *timeout = evtimer_new(base, timeout_cb, NULL);
+    struct timeval timeout_tv = {.tv_sec = 10};
+    evtimer_add(timeout, &timeout_tv);
+
+    valkeyOptions options = get_server_tcp_options(config);
+    options.attach_fn = valkeyLibeventAttachAdapter;
+    options.attach_data = base;
+    options.async_connect_callback = sleep_on_connect_cb;
+    valkeyAsyncContext *ac = valkeyAsyncConnectWithOptions(&options);
+    assert(ac != NULL && ac->err == 0);
+
+    /* Set when the command has been written and the server sleeps. */
+    timed_reply = 0;
+    struct event *set = evtimer_new(base, set_timeout_cb, ac);
+    struct timeval set_tv = {.tv_usec = 150000};
+    evtimer_add(set, &set_tv);
+
+    event_base_dispatch(base);
+    event_free(set);
+    event_free(timeout);
+    event_base_free(base);
+    wait_until_server_responds(config);
+
+    test_cond(timed_reply == -1);
+}
+
+static int error_null_replies;
+
+static void set_timeout_on_null_reply_cb(valkeyAsyncContext *ac, void *reply, void *privdata) {
+    (void)privdata;
+    if (reply == NULL)
+        error_null_replies++;
+    /* A different value each time, while the command timer is still set. It is
+     * short, so a timer armed on the freed adapter fires before the loop exits. */
+    struct timeval tv = {.tv_usec = 100000 + 1000 * error_null_replies};
+    assert(valkeyAsyncSetTimeout(ac, tv) == VALKEY_OK);
+}
+
+static void test_set_timeout_after_connection_error(struct config config) {
+    test("valkeyAsyncSetTimeout() in a callback after a connection error: ");
+    base = event_base_new();
+    struct event *timeout = evtimer_new(base, timeout_cb, NULL);
+    struct timeval timeout_tv = {.tv_sec = 10};
+    evtimer_add(timeout, &timeout_tv);
+
+    struct timeval command_timeout = {.tv_sec = 5};
+    valkeyOptions options = get_server_tcp_options(config);
+    options.command_timeout = &command_timeout;
+    options.attach_fn = valkeyLibeventAttachAdapter;
+    options.attach_data = base;
+    valkeyAsyncContext *ac = valkeyAsyncConnectWithOptions(&options);
+    assert(ac != NULL && ac->err == 0);
+
+    /* The server closes the connection with all three commands pending, so
+     * their callbacks get NULL replies after the adapter is cleaned up. */
+    error_null_replies = 0;
+    valkeyAsyncCommand(ac, set_timeout_on_null_reply_cb, NULL, "CLIENT KILL TYPE normal SKIPME no");
+    valkeyAsyncCommand(ac, set_timeout_on_null_reply_cb, NULL, "PING");
+    valkeyAsyncCommand(ac, set_timeout_on_null_reply_cb, NULL, "PING");
+
+    /* The guard timer keeps the loop running; stop it once the loop is
+     * otherwise idle, so a timer left armed for the freed adapter can fire. */
+    struct timeval idle_tv = {.tv_usec = 500000};
+    event_base_loopexit(base, &idle_tv);
+    event_base_dispatch(base);
+    event_free(timeout);
+    event_base_free(base);
+
+    /* The reply to CLIENT KILL may arrive before the connection closes. */
+    test_cond(error_null_replies >= 2);
 }
 
 static void test_command_timeout_during_pubsub(struct config config) {
@@ -3641,11 +3846,17 @@ int main(int argc, char **argv) {
         test_pubsub_handling_resp3(cfg);
         test_command_timeout_during_pubsub(cfg);
     }
+    wait_until_server_responds(cfg);
     test_command_timeout_not_fired_on_reply(cfg);
     test_clear_command_timeout_in_disconnect_callback(cfg);
     test_command_timeout_with_continuous_writes(cfg);
     test_command_timeout_with_retry_in_callback(cfg);
     test_command_timeout_with_slow_reply(cfg);
+    wait_until_server_responds(cfg);
+    test_command_timeout_starts_with_command(cfg);
+    test_command_timeout_change_applies_to_running_timer(cfg);
+    test_command_timeout_set_while_waiting(cfg);
+    test_set_timeout_after_connection_error(cfg);
 
     if (enable_cluster_tests) {
         sharded_pubsub_test(cfg);
@@ -3666,6 +3877,7 @@ int main(int argc, char **argv) {
         test_pubsub_handling_resp3(cfg);
         test_command_timeout_during_pubsub(cfg);
     }
+    wait_until_server_responds(cfg);
 #endif /* IPPROTO_MPTCP */
 
     if (test_unix_socket) {

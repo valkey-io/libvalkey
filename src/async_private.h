@@ -60,6 +60,7 @@
         if ((ctx)->ev.cleanup)                 \
             (ctx)->ev.cleanup((ctx)->ev.data); \
         ctx->ev.cleanup = NULL;                \
+        ctx->ev.scheduleTimer = NULL;          \
     } while (0)
 
 /* Visible although private since required by libvalkey_tls.so */
