@@ -558,9 +558,12 @@ static int valkeyGetSubscribeCallback(valkeyAsyncContext *ac, valkeyReply *reply
             if (reply->element[2]->type != VALKEY_REPLY_INTEGER)
                 goto malformed_reply;
 
-            if (cb == NULL)
-                ac->sub.pending_unsubs -= 1;
-            else if (cb->pending_subs == 0)
+            if (cb == NULL) {
+                /* The server can also unsubscribe a client on its own, so this
+                 * reply may not belong to a pending unsubscribe command. */
+                if (ac->sub.pending_unsubs > 0)
+                    ac->sub.pending_unsubs -= 1;
+            } else if (cb->pending_subs == 0)
                 dictDelete(callbacks, sname);
 
             /* Unset subscribed flag only when no pipelined pending subscribe
@@ -626,6 +629,17 @@ static int valkeyIsSubscribeReply(valkeyReply *reply) {
            !strncasecmp(str, "unsubscribe", len);
 }
 
+static int valkeyIsUnsubscribePushReply(valkeyReply *reply) {
+    if (reply->type != VALKEY_REPLY_PUSH || reply->elements < 3 ||
+        reply->element[0]->type != VALKEY_REPLY_STRING)
+        return 0;
+
+    const char *type = reply->element[0]->str;
+    return !strcasecmp(type, "unsubscribe") ||
+           !strcasecmp(type, "punsubscribe") ||
+           !strcasecmp(type, "sunsubscribe");
+}
+
 void valkeyProcessCallbacks(valkeyAsyncContext *ac) {
     valkeyContext *c = &(ac->c);
     void *reply = NULL;
@@ -662,10 +676,13 @@ void valkeyProcessCallbacks(valkeyAsyncContext *ac) {
             continue;
         }
 
-        /* Even if the context is subscribed, pending regular
-         * callbacks will get a reply before pub/sub messages arrive. */
+        /* An unsubscribe push is never the reply to a regular command, also when
+         * it removes the last subscription. Don't let it consume a regular
+         * callback. Other subscribe replies keep their path: the first
+         * SSUBSCRIBE reply uses a regular callback. */
+        int unsubscribe_push = valkeyIsUnsubscribePushReply(reply);
         valkeyCallback cb = {NULL, NULL, 0, 0, NULL};
-        if (valkeyShiftCallback(&ac->replies, &cb) != VALKEY_OK) {
+        if (unsubscribe_push || valkeyShiftCallback(&ac->replies, &cb) != VALKEY_OK) {
             /*
              * A spontaneous reply in a not-subscribed context can be the error
              * reply that is sent when a new connection exceeds the maximum
@@ -683,8 +700,8 @@ void valkeyProcessCallbacks(valkeyAsyncContext *ac) {
              */
             if (((valkeyReply *)reply)->type != VALKEY_REPLY_ERROR) {
                 /* No more regular callbacks and no errors, the context *must* be subscribed. */
-                assert(c->flags & VALKEY_SUBSCRIBED);
-                if (c->flags & VALKEY_SUBSCRIBED)
+                assert(unsubscribe_push || (c->flags & VALKEY_SUBSCRIBED));
+                if (unsubscribe_push || (c->flags & VALKEY_SUBSCRIBED))
                     valkeyGetSubscribeCallback(ac, reply, &cb);
             } else if (
                 (c->flags & VALKEY_SUBSCRIBED) && (((valkeyReply *)reply)->type == VALKEY_REPLY_ERROR) && (strncmp(((valkeyReply *)reply)->str, "MOVED", 5) == 0 || strncmp(((valkeyReply *)reply)->str, "CROSSSLOT", 9) == 0) && valkeyShiftCallback(&ac->sub.replies, &cb) == VALKEY_OK) {
@@ -1063,7 +1080,16 @@ void valkeySsubscribeCallback(struct valkeyAsyncContext *ac, void *reply, void *
 
     assert(data != NULL);
     assert(data->command != NULL);
-    assert(r != NULL);
+    if (r == NULL) {
+        /* The connection was closed while the SSUBSCRIBE was pending. */
+        valkeyCallbackFn *user_callback = data->user_callback;
+        void *user_privdata = data->user_priv_data;
+        vk_free(data->command);
+        vk_free(data);
+        if (user_callback)
+            user_callback(ac, NULL, user_privdata);
+        return;
+    }
     if (r->type == VALKEY_REPLY_ERROR) {
         /*/ On CROSSSLOT, MOVED and other errors */
         p = nextArgument(data->command, data->len, &cstr, &clen);
