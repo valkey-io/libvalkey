@@ -1971,6 +1971,10 @@ send_command:
                 } else if (valkeyClusterUpdateSlotmap(cc) == VALKEY_OK) {
                     /* Synchronous update route successful using new connection. */
                     valkeyClusterClearError(cc);
+                    /* The update might have freed the old nodes, so get the slot's new owner. */
+                    node = node_get_by_table(cc, (uint32_t)command->slot_num);
+                    if (node == NULL)
+                        goto error;
                 } else {
                     /* Failed to update route. Specific error already set. */
                     goto error;
